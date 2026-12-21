@@ -163,7 +163,10 @@ int32_t MTBridgeAttachExternalMice(MTBridgeFrameCallback callback, void *context
     CFArrayRef list = gMT.createList();
     if (!list) return 0;
 
-    int32_t added = 0;
+    MTDeviceHandle toStart[MT_BRIDGE_MAX_DEVICES];
+    uint64_t toStartIDs[MT_BRIDGE_MAX_DEVICES];
+    int32_t toStartFamilies[MT_BRIDGE_MAX_DEVICES];
+    int32_t startCount = 0;
     CFIndex total = CFArrayGetCount(list);
 
     os_unfair_lock_lock(&gBridgeLock);
@@ -179,32 +182,48 @@ int32_t MTBridgeAttachExternalMice(MTBridgeFrameCallback callback, void *context
         if (isAlreadyAttachedLocked(devID)) continue;
 
         CFRetain(dev);
-        gMT.registerCB(dev, nativeFrameHandler);
-        gMT.start(dev, 0);
         gAttachedHandles[gAttachedCount] = dev;
         gAttachedIDs[gAttachedCount] = devID;
         gAttachedCount++;
-        added++;
-        fprintf(stderr, "magictap: attached device id=%llu familyID=%d\n",
-                (unsigned long long)devID, familyID);
-        fflush(stderr);
+
+        toStart[startCount] = dev;
+        toStartIDs[startCount] = devID;
+        toStartFamilies[startCount] = familyID;
+        startCount++;
     }
     os_unfair_lock_unlock(&gBridgeLock);
 
     CFRelease(list);
-    return added;
+
+    /* Register and start strictly outside gBridgeLock to avoid AB-BA deadlocks with driver callbacks. */
+    for (int32_t i = 0; i < startCount; i++) {
+        gMT.registerCB(toStart[i], nativeFrameHandler);
+        gMT.start(toStart[i], 0);
+        fprintf(stderr, "magictap: attached device id=%llu familyID=%d\n",
+                (unsigned long long)toStartIDs[i], toStartFamilies[i]);
+        fflush(stderr);
+    }
+    return startCount;
 }
 
 void MTBridgeDetachAll(void) {
+    MTDeviceHandle toDetach[MT_BRIDGE_MAX_DEVICES];
+    int32_t detachCount = 0;
+
     os_unfair_lock_lock(&gBridgeLock);
-    for (int32_t i = 0; i < gAttachedCount; i++) {
-        MTDeviceHandle dev = gAttachedHandles[i];
-        if (gMT.unregisterCB) gMT.unregisterCB(dev, nativeFrameHandler);
-        if (gMT.stop) gMT.stop(dev);
-        CFRelease(dev);
+    detachCount = gAttachedCount;
+    for (int32_t i = 0; i < detachCount; i++) {
+        toDetach[i] = gAttachedHandles[i];
     }
     gAttachedCount = 0;
     os_unfair_lock_unlock(&gBridgeLock);
+
+    /* Stop and release strictly outside gBridgeLock so in-flight native callbacks never deadlock. */
+    for (int32_t i = 0; i < detachCount; i++) {
+        if (gMT.unregisterCB) gMT.unregisterCB(toDetach[i], nativeFrameHandler);
+        if (gMT.stop) gMT.stop(toDetach[i]);
+        CFRelease(toDetach[i]);
+    }
 }
 
 bool MTBridgeAreAttachedDevicesStale(void) {

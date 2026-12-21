@@ -88,6 +88,7 @@ public final class GestureEngine {
     private var lastLeftTapTime: Double = 0
     private var lastLeftTapCursor: CGPoint = .zero
     private var lastDragEndTime: Double = 0
+    private var lastDragActivityTime: Double = 0
 
     public init(profile: TapProfile = TapProfile.builtInPresets[0]) {
         self.profile = profile
@@ -95,14 +96,15 @@ public final class GestureEngine {
 
     public var dragging: Bool { isDragging }
 
-    public func resetContacts() -> [EngineCommand] {
+    public func resetContacts(cursor: CGPoint = .zero) -> [EngineCommand] {
         var cmds: [EngineCommand] = []
         if isDragging {
             isDragging = false
             dragDeviceID = nil
             dragContactID = nil
             dragLiftGeneration += 1
-            cmds.append(.dragEnd(at: .zero))
+            lastDragActivityTime = 0
+            cmds.append(.dragEnd(at: cursor))
         }
         contacts.removeAll(keepingCapacity: true)
         chords.removeAll(keepingCapacity: true)
@@ -119,6 +121,7 @@ public final class GestureEngine {
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
+        lastDragActivityTime = 0
         return [.dragEnd(at: cursor)]
     }
 
@@ -127,6 +130,37 @@ public final class GestureEngine {
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
+        lastDragActivityTime = 0
+    }
+
+    public func checkDragWatchdog(timestamp: Double, cursor: CGPoint, timeout: Double = 1.5) -> EngineFrameOutput {
+        guard isDragging, lastDragActivityTime > 0, (timestamp - lastDragActivityTime) > timeout else {
+            return EngineFrameOutput()
+        }
+        isDragging = false
+        dragDeviceID = nil
+        dragContactID = nil
+        dragLiftGeneration += 1
+        lastDragActivityTime = 0
+        lastDragEndTime = timestamp
+
+        let event = TouchEventRecord(
+            timestamp: timestamp,
+            x: 0.25,
+            y: 0.65,
+            duration: 0,
+            surfaceMove: 0,
+            cursorMove: 0,
+            maxSize: 0,
+            maxMajorAxis: 0,
+            zone: .left,
+            kind: .dragEnd
+        )
+        return EngineFrameOutput(
+            commands: [.dragEnd(at: cursor)],
+            events: [event],
+            liveTouches: []
+        )
     }
 
     public func handleDragGraceTimeout(generation: Int, timestamp: Double, cursor: CGPoint) -> EngineFrameOutput {
@@ -226,6 +260,7 @@ public final class GestureEngine {
                 if isDragging && dragContactID == nil && dragDeviceID == deviceID && z0.isActive {
                     dragContactID = sample.identifier
                     dragLiftGeneration += 1
+                    lastDragActivityTime = timestamp
                 }
 
                 var armed = false
@@ -280,6 +315,9 @@ public final class GestureEngine {
             contacts[idx].seenInFrame = true
 
             let isThisDragging = isDragging && contacts[idx].deviceID == dragDeviceID && contacts[idx].id == dragContactID
+            if isThisDragging {
+                lastDragActivityTime = timestamp
+            }
 
             // Strict zone isolation: blocked rear/edge/seam contacts never participate in chords, simul-landing, or scroll suppression.
             if contacts[idx].startZone.isActive {
@@ -363,6 +401,7 @@ public final class GestureEngine {
                         isDragging = true
                         dragDeviceID = deviceID
                         dragContactID = contacts[idx].id
+                        lastDragActivityTime = timestamp
                         commands.append(.dragStart(origin: contacts[idx].startCursor, current: cursor))
                         events.append(TouchEventRecord(
                             timestamp: timestamp,

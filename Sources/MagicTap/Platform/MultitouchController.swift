@@ -44,6 +44,7 @@ private func ioServiceCallback(refcon: UnsafeMutableRawPointer?, iterator: io_it
 final class MultitouchController {
     private let engineLock = OSAllocatedUnfairLock<GestureEngine>(initialState: GestureEngine())
     private let synthesizer = EventSynthesizer()
+    private let deviceQueue = DispatchQueue(label: "com.yuhan.magictap.devices")
     let interceptor = InputInterceptor()
 
     private let uiPublishFlag = OSAllocatedUnfairLock(initialState: false)
@@ -53,6 +54,7 @@ final class MultitouchController {
     private var addedIterator: io_iterator_t = 0
     private var removedIterator: io_iterator_t = 0
     private var monitorTimer: Timer?
+    private var watchdogTimer: Timer?
 
     var onLiveTouches: (([LiveTouchSnapshot]) -> Void)?
     var onEvents: (([TouchEventRecord]) -> Void)?
@@ -73,34 +75,70 @@ final class MultitouchController {
         interceptor.onPhysicalRightDownDuringDrag = { [weak self] in
             self?.forceEndDragIfActive()
         }
+        interceptor.onTapReset = { [weak self] in
+            self?.forceEndDragIfActive()
+        }
     }
 
     func start() {
         _ = interceptor.ensureInstalled()
-        let attached = attachDevices()
-        AppLog.write("attached \(attached) device(s), trusted=\(AXIsProcessTrusted() ? 1 : 0)")
+        deviceQueue.async { [weak self] in
+            guard let self else { return }
+            let attached = self.attachDevices()
+            let count = self.externalMouseCount()
+            AppLog.write("attached \(attached) device(s), trusted=\(AXIsProcessTrusted() ? 1 : 0)")
+            DispatchQueue.main.async { [weak self] in
+                self?.onDeviceStatusChanged?(count)
+            }
+        }
         watchIOKitDevices()
         watchWorkspaceWake()
+
         monitorTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             _ = self.interceptor.ensureInstalled()
-            if MTBridgeAreAttachedDevicesStale() {
-                self.restartDevices(reason: "stale device")
-            } else {
-                let added = self.attachDevices()
-                if added > 0 {
-                    AppLog.write("attached \(added) new device(s)")
+            self.deviceQueue.async { [weak self] in
+                guard let self else { return }
+                if MTBridgeAreAttachedDevicesStale() {
+                    self.performRestartOnDeviceQueue(reason: "stale device")
+                } else {
+                    let added = self.attachDevices()
+                    if added > 0 {
+                        AppLog.write("attached \(added) new device(s)")
+                    }
+                    let count = self.externalMouseCount()
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onDeviceStatusChanged?(count)
+                    }
                 }
             }
-            self.onDeviceStatusChanged?(self.externalMouseCount())
+        }
+
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let isDragging = self.engineLock.withLock { $0.dragging }
+            guard isDragging else { return }
+            let cursor = self.interceptor.latestCursorLocation ?? EventSynthesizer.currentCursorLocation()
+            let out = self.engineLock.withLock {
+                $0.checkDragWatchdog(timestamp: MonotonicClock.now(), cursor: cursor, timeout: 1.5)
+            }
+            self.execute(out.commands)
+            if !out.events.isEmpty {
+                self.onEvents?(out.events)
+            }
         }
     }
 
     func stop() {
         monitorTimer?.invalidate()
         monitorTimer = nil
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
         forceEndDragIfActive()
-        MTBridgeDetachAll()
+        interceptor.stop()
+        deviceQueue.sync {
+            MTBridgeDetachAll()
+        }
     }
 
     func updateProfile(_ profile: TapProfile) {
@@ -144,7 +182,7 @@ final class MultitouchController {
 
     func handleFrame(deviceID: UInt64, touches: [TouchSample]) {
         let now = MonotonicClock.now()
-        let cursor = EventSynthesizer.currentCursorLocation()
+        let cursor = interceptor.latestCursorLocation ?? EventSynthesizer.currentCursorLocation()
         let collectLive = uiPublishFlag.withLock { $0 }
 
         let physButtonDown: Bool
@@ -250,13 +288,23 @@ final class MultitouchController {
     }
 
     private func restartDevices(reason: String) {
+        deviceQueue.async { [weak self] in
+            self?.performRestartOnDeviceQueue(reason: reason)
+        }
+    }
+
+    private func performRestartOnDeviceQueue(reason: String) {
         MTBridgeDetachAll()
-        interceptor.setDragging(false)
-        let cmds = engineLock.withLock { $0.resetContacts() }
+        interceptor.resetPhysicalButtons()
+        let cursor = interceptor.latestCursorLocation ?? EventSynthesizer.currentCursorLocation()
+        let cmds = engineLock.withLock { $0.resetContacts(cursor: cursor) }
         execute(cmds)
         let added = attachDevices()
+        let count = externalMouseCount()
         AppLog.write("restart (\(reason)): attached \(added) device(s)")
-        onDeviceStatusChanged?(externalMouseCount())
+        DispatchQueue.main.async { [weak self] in
+            self?.onDeviceStatusChanged?(count)
+        }
     }
 
     private func watchIOKitDevices() {
@@ -297,11 +345,7 @@ final class MultitouchController {
         let wsCenter = NSWorkspace.shared.notificationCenter
         for name in names {
             wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                for delay in [2.0, 8.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                        self?.restartDevices(reason: note.name.rawValue)
-                    }
-                }
+                self?.scheduleRestart(reason: note.name.rawValue, delay: 2.0)
             }
         }
         DistributedNotificationCenter.default().addObserver(
@@ -309,11 +353,7 @@ final class MultitouchController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            for delay in [2.0, 8.0] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    self?.restartDevices(reason: "screenUnlocked")
-                }
-            }
+            self?.scheduleRestart(reason: "screenUnlocked", delay: 2.0)
         }
     }
 }

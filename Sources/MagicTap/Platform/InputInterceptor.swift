@@ -4,18 +4,25 @@ import os
 
 final class InputInterceptor {
     struct State {
+        var tapStarted = false
         var isTapActive = false
         var isDragging = false
         var physicalLeftDown = false
         var physicalRightDown = false
+        var latestCursor: CGPoint?
+        var circuitBroken = false
+        var recentTimeoutTimes: [Double] = []
     }
 
     let state = OSAllocatedUnfairLock(initialState: State())
     var onPhysicalLeftDownDuringDrag: (() -> Void)?
     var onPhysicalRightDownDuringDrag: (() -> Void)?
+    var onTapReset: (() -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var tapRunLoop: CFRunLoop?
+    private var tapThread: Thread?
 
     var isTapActive: Bool {
         state.withLock { $0.isTapActive }
@@ -29,22 +36,81 @@ final class InputInterceptor {
         state.withLock { $0.physicalLeftDown || $0.physicalRightDown }
     }
 
+    var latestCursorLocation: CGPoint? {
+        state.withLock { $0.latestCursor }
+    }
+
     func setDragging(_ dragging: Bool) {
         state.withLock { $0.isDragging = dragging }
     }
 
+    func resetPhysicalButtons() {
+        state.withLock { s in
+            s.physicalLeftDown = false
+            s.physicalRightDown = false
+            s.isDragging = false
+        }
+    }
+
     @discardableResult
     func ensureInstalled() -> Bool {
-        if let tap = eventTap {
-            if !CGEvent.tapIsEnabled(tap: tap) {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            return true
+        let alreadyHandled = state.withLock { s -> Bool in
+            if s.circuitBroken { return true }
+            return s.tapStarted
         }
+        if alreadyHandled {
+            if let tap = eventTap, state.withLock({ $0.isTapActive && !$0.circuitBroken }) {
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                }
+            }
+            return isTapActive
+        }
+
         guard AXIsProcessTrusted() else { return false }
 
+        state.withLock { $0.tapStarted = true }
+
+        // Run CGEventTap on its own high-priority background thread so UI/menu/IOKit never block system input.
+        let thread = Thread { [weak self] in
+            self?.runEventTapLoop()
+        }
+        thread.name = "com.yuhan.magictap.eventtap"
+        thread.qualityOfService = .userInteractive
+        tapThread = thread
+        thread.start()
+        return true
+    }
+
+    func stop() {
+        let rl = tapRunLoop
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            if let source = runLoopSource, let rl {
+                CFRunLoopRemoveSource(rl, source, .commonModes)
+            }
+        }
+        if let rl {
+            CFRunLoopStop(rl)
+        }
+        tapRunLoop = nil
+        runLoopSource = nil
+        eventTap = nil
+        tapThread = nil
+        state.withLock { s in
+            s.tapStarted = false
+            s.isTapActive = false
+            s.isDragging = false
+            s.physicalLeftDown = false
+            s.physicalRightDown = false
+        }
+    }
+
+    private func runEventTapLoop() {
         let mask: CGEventMask =
             (1 << CGEventType.mouseMoved.rawValue) |
+            (1 << CGEventType.leftMouseDragged.rawValue) |
+            (1 << CGEventType.rightMouseDragged.rawValue) |
             (1 << CGEventType.scrollWheel.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.leftMouseUp.rawValue) |
@@ -53,7 +119,7 @@ final class InputInterceptor {
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
-            tap: .cghidEventTap,
+            tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: mask,
@@ -64,26 +130,68 @@ final class InputInterceptor {
             },
             userInfo: refcon
         ) else {
+            state.withLock { s in
+                s.tapStarted = false
+                s.isTapActive = false
+            }
             AppLog.write("failed to create CGEventTap")
-            return false
+            return
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        let currentRL = CFRunLoopGetCurrent()
         eventTap = tap
         runLoopSource = source
+        tapRunLoop = currentRL
+
+        CFRunLoopAddSource(currentRL, source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
         state.withLock { $0.isTapActive = true }
-        AppLog.write("installed CGEventTap")
-        return true
+        AppLog.write("installed CGEventTap (session, background thread)")
+
+        CFRunLoopRun()
+
+        CFRunLoopRemoveSource(currentRL, source, .commonModes)
+        state.withLock { $0.isTapActive = false }
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = eventTap {
+            let now = MonotonicClock.now()
+            let shouldTripCircuitBreaker = state.withLock { s -> Bool in
+                s.physicalLeftDown = false
+                s.physicalRightDown = false
+                s.isDragging = false
+                guard type == .tapDisabledByTimeout else { return false }
+                s.recentTimeoutTimes.removeAll { (now - $0) > 10.0 }
+                s.recentTimeoutTimes.append(now)
+                if s.recentTimeoutTimes.count >= 3 {
+                    s.circuitBroken = true
+                    s.isTapActive = false
+                    return true
+                }
+                return false
+            }
+
+            if shouldTripCircuitBreaker {
+                if let tap = eventTap {
+                    CGEvent.tapEnable(tap: tap, enable: false)
+                }
+                AppLog.write("CGEventTap circuit breaker tripped after repeated timeouts")
+            } else if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
+
+            DispatchQueue.main.async { [weak self] in
+                self?.onTapReset?()
+            }
             return Unmanaged.passUnretained(event)
+        }
+
+        let loc = event.location
+        if type == .mouseMoved || type == .leftMouseDragged || type == .rightMouseDragged
+            || type == .leftMouseDown || type == .leftMouseUp || type == .rightMouseDown || type == .rightMouseUp {
+            state.withLock { $0.latestCursor = loc }
         }
 
         if type == .leftMouseDown || type == .leftMouseUp || type == .rightMouseDown || type == .rightMouseUp {
@@ -114,7 +222,9 @@ final class InputInterceptor {
                     return (leftCancel, rightCancel)
                 }
                 if fireLeftCancel {
-                    onPhysicalLeftDownDuringDrag?()
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onPhysicalLeftDownDuringDrag?()
+                    }
                 } else if fireRightCancel {
                     DispatchQueue.main.async { [weak self] in
                         self?.onPhysicalRightDownDuringDrag?()

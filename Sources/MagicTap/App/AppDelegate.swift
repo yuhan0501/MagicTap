@@ -31,12 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var miEnabled: NSMenuItem!
     private var miProfiles: NSMenuItem!
     private var miLogin: NSMenuItem!
+    private var isMenuOpen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = MultitouchController(initialProfile: appState.activeProfile, enabled: appState.enabled)
         appState.controller = controller
         appState.onStatusChange = { [weak self] in
-            self?.refreshMenuAndIcon()
+            self?.updateStatusIconOnly()
         }
 
         controller.onLiveTouches = { [weak self] touches in
@@ -48,21 +49,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.onDraggingChanged = { [weak self] dragging in
             DispatchQueue.main.async {
                 self?.appState.isDragging = dragging
-                self?.refreshMenuAndIcon()
+                self?.updateStatusIconOnly()
             }
         }
         controller.onDeviceStatusChanged = { [weak self] count in
             DispatchQueue.main.async {
                 self?.appState.connectedMice = count
                 self?.appState.isTrusted = AXIsProcessTrusted()
-                self?.refreshMenuAndIcon()
+                self?.updateStatusIconOnly()
             }
         }
 
         buildStatusBarMenu()
         controller.start()
         appState.connectedMice = controller.externalMouseCount()
-        refreshMenuAndIcon()
+        updateStatusIconOnly()
+        rebuildMenuItems()
 
         // Observe frontmost app changes for automatic per-app profile switching.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -99,8 +101,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self.menu, !isMenuOpen else { return }
         appState.isTrusted = AXIsProcessTrusted()
-        refreshMenuAndIcon()
+        updateStatusIconOnly()
+        rebuildMenuItems()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === self.menu {
+            isMenuOpen = true
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu {
+            isMenuOpen = false
+            updateStatusIconOnly()
+        }
     }
 
     private func buildStatusBarMenu() {
@@ -130,8 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    private func refreshMenuAndIcon() {
-        let trusted = AXIsProcessTrusted()
+    private func updateStatusIconOnly() {
+        let trusted = appState.isTrusted
         let enabled = appState.enabled
         let dragging = appState.isDragging
 
@@ -156,7 +173,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.toolTip = trusted
             ? (enabled ? L("tooltip.on", "MagicTap: on") : L("tooltip.off", "MagicTap: off"))
             : L("tooltip.noperm", "MagicTap: needs Accessibility permission")
+    }
 
+    private func rebuildMenuItems() {
+        guard !isMenuOpen else { return }
+        let trusted = appState.isTrusted
+        let enabled = appState.enabled
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
         let devs = appState.connectedMice
         let statusText: String
@@ -174,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         miEnabled.title = enabled ? L("menu.enabled.on", "Tap to Click: On") : L("menu.enabled.off", "Tap to Click: Off")
         miLogin.state = appState.launchAtLoginEnabled ? .on : .off
 
-        // Rebuild profiles submenu
+        // Rebuild profiles submenu only before menu opens, never mid-tracking.
         let sub = NSMenu()
         for profile in appState.profiles {
             let label: String

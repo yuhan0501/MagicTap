@@ -204,4 +204,37 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertGreaterThan(rec.maxMajorAxis, 14.0)
         XCTAssertLessThan(rec.maxMajorAxis, 24.0)
     }
+
+    func testResetContactsUsesProvidedCursorAndDragWatchdogReleasesStuckDrag() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let p0 = CGPoint(x: 400, y: 300)
+        let p1 = CGPoint(x: 412, y: 300)
+        let p2 = CGPoint(x: 450, y: 320)
+
+        // Start drag via tap-and-a-half.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70)], timestamp: 10.00, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70, state: 5)], timestamp: 10.03, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [], timestamp: 10.06, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70)], timestamp: 10.15, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70, state: 5)], timestamp: 10.19, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(engine.dragging)
+
+        // Watchdog should ignore < 1.5s inactivity, then release at >= 1.5s with provided cursor.
+        XCTAssertTrue(engine.checkDragWatchdog(timestamp: 11.20, cursor: p2).commands.isEmpty)
+        let watchdogOut = engine.checkDragWatchdog(timestamp: 11.80, cursor: p2)
+        XCTAssertEqual(watchdogOut.commands, [.dragEnd(at: p2)])
+        XCTAssertFalse(engine.dragging)
+
+        // Start drag again and verify resetContacts(cursor:) releases at p2, NOT .zero.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(3, x: 0.30, y: 0.70)], timestamp: 12.00, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(3, x: 0.30, y: 0.70, state: 5)], timestamp: 12.03, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [], timestamp: 12.06, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(4, x: 0.30, y: 0.70)], timestamp: 12.15, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(4, x: 0.30, y: 0.70, state: 5)], timestamp: 12.19, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(engine.dragging)
+
+        let resetCmds = engine.resetContacts(cursor: p2)
+        XCTAssertEqual(resetCmds, [.dragEnd(at: p2)])
+        XCTAssertFalse(engine.dragging)
+    }
 }
