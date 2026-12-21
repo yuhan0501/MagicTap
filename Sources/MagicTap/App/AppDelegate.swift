@@ -1,0 +1,321 @@
+import ApplicationServices
+import Cocoa
+import MagicTapCore
+import SwiftUI
+
+final class ClosableWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) {
+        close()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "w" {
+            close()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let appState = AppState()
+    private var controller: MultitouchController!
+    private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
+    private var dashboardWindow: ClosableWindow?
+    private var aboutWindow: ClosableWindow?
+
+    private var miHeader: NSMenuItem!
+    private var miAccess: NSMenuItem!
+    private var miEnabled: NSMenuItem!
+    private var miProfiles: NSMenuItem!
+    private var miLogin: NSMenuItem!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        controller = MultitouchController(initialProfile: appState.activeProfile, enabled: appState.enabled)
+        appState.controller = controller
+        appState.onStatusChange = { [weak self] in
+            self?.refreshMenuAndIcon()
+        }
+
+        controller.onLiveTouches = { [weak self] touches in
+            self?.appState.liveTouches = touches
+        }
+        controller.onEvents = { [weak self] events in
+            self?.appState.ingestEvents(events)
+        }
+        controller.onDraggingChanged = { [weak self] dragging in
+            DispatchQueue.main.async {
+                self?.appState.isDragging = dragging
+                self?.refreshMenuAndIcon()
+            }
+        }
+        controller.onDeviceStatusChanged = { [weak self] count in
+            DispatchQueue.main.async {
+                self?.appState.connectedMice = count
+                self?.appState.isTrusted = AXIsProcessTrusted()
+                self?.refreshMenuAndIcon()
+            }
+        }
+
+        buildStatusBarMenu()
+        controller.start()
+        appState.connectedMice = controller.externalMouseCount()
+        refreshMenuAndIcon()
+
+        // Observe frontmost app changes for automatic per-app profile switching.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            Task { @MainActor in
+                self?.appState.handleFrontmostAppChange(
+                    bundleID: app?.bundleIdentifier,
+                    appName: app?.localizedName
+                )
+            }
+        }
+
+        if UserDefaults.standard.bool(forKey: "showDashboard") {
+            openDashboard()
+        }
+
+        if !AXIsProcessTrusted() {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(opts)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                if !AXIsProcessTrusted() {
+                    self?.promptAccessibility()
+                }
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        controller.stop()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        appState.isTrusted = AXIsProcessTrusted()
+        refreshMenuAndIcon()
+    }
+
+    private func buildStatusBarMenu() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        menu.delegate = self
+
+        miHeader = menu.addItem(withTitle: "MagicTap", action: nil, keyEquivalent: "")
+        miHeader.isEnabled = false
+
+        miAccess = menu.addItem(withTitle: L("menu.grant", "⚠️ Grant Accessibility permission"), action: #selector(promptAccessibility), keyEquivalent: "")
+        miEnabled = menu.addItem(withTitle: L("menu.enabled.on", "Tap to Click: On"), action: #selector(toggleEnabled), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        miProfiles = menu.addItem(withTitle: L("menu.profiles", "Active Profile"), action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: L("menu.dashboard", "Open Dashboard…"), action: #selector(openDashboard), keyEquivalent: ",")
+        menu.addItem(.separator())
+
+        miLogin = menu.addItem(withTitle: L("menu.login", "Launch at Login"), action: #selector(toggleLogin), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        menu.addItem(withTitle: L("menu.about", "About MagicTap"), action: #selector(openAbout), keyEquivalent: "")
+        menu.addItem(withTitle: L("menu.quit", "Quit MagicTap"), action: #selector(quitApp), keyEquivalent: "q")
+
+        for item in menu.items where item.action != nil {
+            item.target = self
+        }
+        statusItem.menu = menu
+    }
+
+    private func refreshMenuAndIcon() {
+        let trusted = AXIsProcessTrusted()
+        let enabled = appState.enabled
+        let dragging = appState.isDragging
+
+        let symbolName: String
+        if !trusted {
+            symbolName = "exclamationmark.triangle"
+        } else if dragging {
+            symbolName = "hand.point.up.left.fill"
+        } else if enabled {
+            symbolName = "cursorarrow.click.2"
+        } else {
+            symbolName = "cursorarrow.slash"
+        }
+
+        if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MagicTap") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 15.3, weight: .medium, scale: .large)
+            let img = base.withSymbolConfiguration(cfg) ?? base
+            img.isTemplate = true
+            statusItem.button?.image = img
+        }
+        statusItem.button?.appearsDisabled = trusted && !enabled
+        statusItem.button?.toolTip = trusted
+            ? (enabled ? L("tooltip.on", "MagicTap: on") : L("tooltip.off", "MagicTap: off"))
+            : L("tooltip.noperm", "MagicTap: needs Accessibility permission")
+
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+        let devs = appState.connectedMice
+        let statusText: String
+        if devs == 0 {
+            statusText = L("header.none", "no Magic Mouse found")
+        } else if devs == 1 {
+            statusText = L("header.one", "Magic Mouse connected")
+        } else {
+            statusText = String(format: L("header.many", "%d devices connected"), devs)
+        }
+        miHeader.title = "MagicTap \(version) · \(statusText)"
+
+        miAccess.isHidden = trusted
+        miEnabled.state = enabled ? .on : .off
+        miEnabled.title = enabled ? L("menu.enabled.on", "Tap to Click: On") : L("menu.enabled.off", "Tap to Click: Off")
+        miLogin.state = appState.launchAtLoginEnabled ? .on : .off
+
+        // Rebuild profiles submenu
+        let sub = NSMenu()
+        for profile in appState.profiles {
+            let label: String
+            if profile.id == appState.selectedProfileID, let appName = appState.autoSwitchedAppName {
+                label = "\(profile.name) (\(appName))"
+            } else {
+                label = profile.name
+            }
+            let item = sub.addItem(withTitle: label, action: #selector(selectProfileFromMenu(_:)), keyEquivalent: "")
+            item.representedObject = profile.id
+            item.state = (profile.id == appState.selectedProfileID) ? .on : .off
+            item.target = self
+        }
+        miProfiles.submenu = sub
+    }
+
+    @objc private func toggleEnabled() {
+        appState.toggleEnabled()
+    }
+
+    @objc private func selectProfileFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        appState.selectProfile(id)
+    }
+
+    @objc private func toggleLogin() {
+        appState.toggleLaunchAtLogin()
+    }
+
+    @objc private func promptAccessibility() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = L("ax.title", "MagicTap needs Accessibility permission")
+        alert.informativeText = L("ax.info", "macOS requires Accessibility permission to send clicks and smooth drags.\n\n1. Open System Settings → Privacy & Security → Accessibility.\n2. Enable MagicTap (or add it with “+” from Applications).\n\nAlready enabled, but still seeing this prompt? Click “Reset & ask again” to clear a stale entry after a rebuild.")
+        alert.alertStyle = .informational
+        alert.icon = NSApp.applicationIconImage
+        alert.addButton(withTitle: L("ax.open", "Open System Settings"))
+        alert.addButton(withTitle: L("ax.reset", "Reset & ask again"))
+        alert.addButton(withTitle: L("ax.later", "Later"))
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(opts)
+            openAccessibilityPane()
+        } else if response == .alertSecondButtonReturn {
+            resetAccessibilityPermission()
+        }
+    }
+
+    private func openAccessibilityPane() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func resetAccessibilityPermission() {
+        if let bid = Bundle.main.bundleIdentifier {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            task.arguments = ["reset", "Accessibility", bid]
+            try? task.run()
+            task.waitUntilExit()
+        }
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        AXIsProcessTrustedWithOptions(opts)
+        openAccessibilityPane()
+    }
+
+    @objc func openDashboard() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let existing = dashboardWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let host = NSHostingController(rootView: DashboardView(state: appState))
+        let win = ClosableWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 940, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "MagicTap"
+        win.minSize = NSSize(width: 820, height: 560)
+        win.contentViewController = host
+        win.isReleasedWhenClosed = false
+        win.center()
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.appState.cancelCalibration()
+                self?.controller.setDashboardVisible(false)
+                self?.dashboardWindow = nil
+            }
+        }
+
+        dashboardWindow = win
+        controller.setDashboardVisible(true)
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let existing = aboutWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let host = NSHostingController(rootView: AboutView())
+        let win = ClosableWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 420),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        win.titlebarAppearsTransparent = true
+        win.titleVisibility = .hidden
+        win.isMovableByWindowBackground = true
+        win.contentViewController = host
+        win.isReleasedWhenClosed = false
+        win.center()
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.aboutWindow = nil
+            }
+        }
+
+        aboutWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}

@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+build/
+*.iconset/
+*.dmg
+.DS_Store

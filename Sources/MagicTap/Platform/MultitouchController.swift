@@ -1,0 +1,319 @@
+import CMultitouchBridge
+import Cocoa
+import IOKit
+import MagicTapCore
+import os
+
+private func bridgeCallbackTrampoline(
+    deviceID: UInt64,
+    touches: UnsafePointer<MTBridgeTouch>?,
+    count: Int32,
+    context: UnsafeMutableRawPointer?
+) {
+    guard let context else { return }
+    let controller = Unmanaged<MultitouchController>.fromOpaque(context).takeUnretainedValue()
+    var samples: [TouchSample] = []
+    if let touches, count > 0 {
+        samples.reserveCapacity(Int(count))
+        for i in 0..<Int(count) {
+            let t = touches[i]
+            samples.append(TouchSample(
+                identifier: t.identifier,
+                state: t.state,
+                x: t.x,
+                y: t.y,
+                size: t.size,
+                majorAxis: t.majorAxis,
+                minorAxis: t.minorAxis,
+                angle: t.angle
+            ))
+        }
+    }
+    controller.handleFrame(deviceID: deviceID, touches: samples)
+}
+
+private func ioServiceCallback(refcon: UnsafeMutableRawPointer?, iterator: io_iterator_t) {
+    while case let obj = IOIteratorNext(iterator), obj != 0 {
+        IOObjectRelease(obj)
+    }
+    guard let refcon else { return }
+    let controller = Unmanaged<MultitouchController>.fromOpaque(refcon).takeUnretainedValue()
+    controller.scheduleRestart(reason: "device topology changed", delay: 1.5)
+}
+
+final class MultitouchController {
+    private let engineLock = OSAllocatedUnfairLock<GestureEngine>(initialState: GestureEngine())
+    private let synthesizer = EventSynthesizer()
+    let interceptor = InputInterceptor()
+
+    private let uiPublishFlag = OSAllocatedUnfairLock(initialState: false)
+    private let lastLivePushTime = OSAllocatedUnfairLock(initialState: 0.0)
+    private var restartGeneration = 0
+    private var notificationPort: IONotificationPortRef?
+    private var addedIterator: io_iterator_t = 0
+    private var removedIterator: io_iterator_t = 0
+    private var monitorTimer: Timer?
+
+    var onLiveTouches: (([LiveTouchSnapshot]) -> Void)?
+    var onEvents: (([TouchEventRecord]) -> Void)?
+    var onDraggingChanged: ((Bool) -> Void)?
+    var onDeviceStatusChanged: ((Int) -> Void)?
+
+    init(initialProfile: TapProfile, enabled: Bool) {
+        engineLock.withLock { engine in
+            engine.profile = initialProfile
+            engine.isEnabled = enabled
+        }
+
+        interceptor.onPhysicalLeftDownDuringDrag = { [weak self] in
+            guard let self else { return }
+            self.engineLock.withLock { $0.cancelDragWithoutMouseUp() }
+            self.onDraggingChanged?(false)
+        }
+        interceptor.onPhysicalRightDownDuringDrag = { [weak self] in
+            self?.forceEndDragIfActive()
+        }
+    }
+
+    func start() {
+        _ = interceptor.ensureInstalled()
+        let attached = attachDevices()
+        AppLog.write("attached \(attached) device(s), trusted=\(AXIsProcessTrusted() ? 1 : 0)")
+        watchIOKitDevices()
+        watchWorkspaceWake()
+        monitorTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            _ = self.interceptor.ensureInstalled()
+            if MTBridgeAreAttachedDevicesStale() {
+                self.restartDevices(reason: "stale device")
+            } else {
+                let added = self.attachDevices()
+                if added > 0 {
+                    AppLog.write("attached \(added) new device(s)")
+                }
+            }
+            self.onDeviceStatusChanged?(self.externalMouseCount())
+        }
+    }
+
+    func stop() {
+        monitorTimer?.invalidate()
+        monitorTimer = nil
+        forceEndDragIfActive()
+        MTBridgeDetachAll()
+    }
+
+    func updateProfile(_ profile: TapProfile) {
+        engineLock.withLock { $0.profile = profile }
+    }
+
+    func updateEnabled(_ enabled: Bool) {
+        let cmds = engineLock.withLock { engine -> [EngineCommand] in
+            engine.isEnabled = enabled
+            return enabled ? [] : engine.forceEndDrag(at: EventSynthesizer.currentCursorLocation())
+        }
+        execute(cmds)
+    }
+
+    func setCalibrationMuted(_ muted: Bool) {
+        let cmds = engineLock.withLock { engine -> [EngineCommand] in
+            engine.isMutedForCalibration = muted
+            return muted ? engine.forceEndDrag(at: EventSynthesizer.currentCursorLocation()) : []
+        }
+        execute(cmds)
+    }
+
+    func setDashboardVisible(_ visible: Bool) {
+        uiPublishFlag.withLock { $0 = visible }
+        if !visible {
+            onLiveTouches?([])
+        }
+    }
+
+    func externalMouseCount() -> Int {
+        Int(MTBridgeExternalMouseCount())
+    }
+
+    func forceEndDragIfActive() {
+        interceptor.setDragging(false)
+        let cmds = engineLock.withLock {
+            $0.forceEndDrag(at: EventSynthesizer.currentCursorLocation())
+        }
+        execute(cmds)
+    }
+
+    func handleFrame(deviceID: UInt64, touches: [TouchSample]) {
+        let now = MonotonicClock.now()
+        let cursor = EventSynthesizer.currentCursorLocation()
+        let collectLive = uiPublishFlag.withLock { $0 }
+
+        let physButtonDown: Bool
+        let physLeftDown: Bool
+        if interceptor.isTapActive {
+            physButtonDown = interceptor.physicalButtonDown
+            physLeftDown = interceptor.physicalLeftDown
+        } else {
+            let leftDown = CGEventSource.buttonState(.combinedSessionState, button: .left)
+            let rightDown = CGEventSource.buttonState(.combinedSessionState, button: .right)
+            let engineDragging = engineLock.withLock { $0.dragging }
+            physButtonDown = (!engineDragging && leftDown) || rightDown
+            physLeftDown = false
+        }
+
+        let output = engineLock.withLock { engine in
+            engine.processFrame(
+                deviceID: deviceID,
+                touches: touches,
+                timestamp: now,
+                cursor: cursor,
+                physicalButtonDown: physButtonDown,
+                physicalLeftDown: physLeftDown,
+                collectLiveSnapshots: collectLive
+            )
+        }
+
+        execute(output.commands)
+
+        if !output.events.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                self?.onEvents?(output.events)
+            }
+        }
+
+        if collectLive {
+            let shouldPush = lastLivePushTime.withLock { last -> Bool in
+                if output.liveTouches.isEmpty || (now - last) >= 0.030 {
+                    last = now
+                    return true
+                }
+                return false
+            }
+            if shouldPush {
+                let snaps = output.liveTouches
+                DispatchQueue.main.async { [weak self] in
+                    self?.onLiveTouches?(snaps)
+                }
+            }
+        }
+    }
+
+    private func execute(_ commands: [EngineCommand]) {
+        guard !commands.isEmpty else { return }
+        for cmd in commands {
+            switch cmd {
+            case .performAction(let action, let point):
+                synthesizer.execute(action, at: point, doubleTapEnabled: true)
+            case .dragStart(let origin, let current):
+                let stillDragging = engineLock.withLock { $0.dragging }
+                guard stillDragging else { continue }
+                interceptor.setDragging(true)
+                synthesizer.postDragStart(origin: origin, current: current)
+                onDraggingChanged?(true)
+            case .dragEnd(let point):
+                interceptor.setDragging(false)
+                synthesizer.postDragEnd(at: point)
+                onDraggingChanged?(false)
+            case .scheduleDragGraceCheck(let generation, let delay):
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self else { return }
+                    let out = self.engineLock.withLock {
+                        $0.handleDragGraceTimeout(
+                            generation: generation,
+                            timestamp: MonotonicClock.now(),
+                            cursor: EventSynthesizer.currentCursorLocation()
+                        )
+                    }
+                    self.execute(out.commands)
+                    if !out.events.isEmpty {
+                        self.onEvents?(out.events)
+                    }
+                }
+            }
+        }
+    }
+
+    private func attachDevices() -> Int {
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        return Int(MTBridgeAttachExternalMice(bridgeCallbackTrampoline, selfPtr))
+    }
+
+    fileprivate func scheduleRestart(reason: String, delay: Double) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.restartGeneration += 1
+            let gen = self.restartGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, gen == self.restartGeneration else { return }
+                self.restartDevices(reason: reason)
+            }
+        }
+    }
+
+    private func restartDevices(reason: String) {
+        MTBridgeDetachAll()
+        interceptor.setDragging(false)
+        let cmds = engineLock.withLock { $0.resetContacts() }
+        execute(cmds)
+        let added = attachDevices()
+        AppLog.write("restart (\(reason)): attached \(added) device(s)")
+        onDeviceStatusChanged?(externalMouseCount())
+    }
+
+    private func watchIOKitDevices() {
+        let port = IONotificationPortCreate(kIOMainPortDefault)
+        notificationPort = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port).takeUnretainedValue(), .defaultMode)
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        if IOServiceAddMatchingNotification(
+            port,
+            kIOFirstMatchNotification,
+            IOServiceMatching("AppleMultitouchDevice"),
+            ioServiceCallback,
+            selfPtr,
+            &addedIterator
+        ) == KERN_SUCCESS {
+            while case let obj = IOIteratorNext(addedIterator), obj != 0 { IOObjectRelease(obj) }
+        }
+
+        if IOServiceAddMatchingNotification(
+            port,
+            kIOTerminatedNotification,
+            IOServiceMatching("AppleMultitouchDevice"),
+            ioServiceCallback,
+            selfPtr,
+            &removedIterator
+        ) == KERN_SUCCESS {
+            while case let obj = IOIteratorNext(removedIterator), obj != 0 { IOObjectRelease(obj) }
+        }
+    }
+
+    private func watchWorkspaceWake() {
+        let names: [Notification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for name in names {
+            wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                for delay in [2.0, 8.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        self?.restartDevices(reason: note.name.rawValue)
+                    }
+                }
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsUnlocked"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            for delay in [2.0, 8.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    self?.restartDevices(reason: "screenUnlocked")
+                }
+            }
+        }
+    }
+}

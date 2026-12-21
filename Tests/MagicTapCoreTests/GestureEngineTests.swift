@@ -1,0 +1,207 @@
+import CoreGraphics
+@testable import MagicTapCore
+import XCTest
+
+final class GestureEngineTests: XCTestCase {
+    private let devID: UInt64 = 42
+
+    private func touch(
+        _ id: Int32,
+        x: Float,
+        y: Float,
+        size: Float = 1.1,
+        major: Float = 10.5,
+        state: Int32 = 4
+    ) -> TouchSample {
+        TouchSample(identifier: id, state: state, x: x, y: y, size: size, majorAxis: major)
+    }
+
+    func testRearPalmRejectedAndIsolatedFromFrontLeftTap() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let cursor = CGPoint(x: 200, y: 200)
+
+        // Rear palm lands at t=1.00 and drifts significantly (would trigger scroll cooldown if NOT isolated).
+        _ = engine.processFrame(
+            deviceID: devID,
+            touches: [touch(1, x: 0.40, y: 0.18, size: 2.8, major: 22.0)],
+            timestamp: 1.00,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+        _ = engine.processFrame(
+            deviceID: devID,
+            touches: [touch(1, x: 0.40, y: 0.30, size: 2.8, major: 22.0)],
+            timestamp: 1.02,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+
+        // Simultaneously (within 20ms), index finger taps the front left zone.
+        _ = engine.processFrame(
+            deviceID: devID,
+            touches: [touch(1, x: 0.40, y: 0.30, size: 2.8, major: 22.0), touch(2, x: 0.30, y: 0.72)],
+            timestamp: 1.03,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+        _ = engine.processFrame(
+            deviceID: devID,
+            touches: [touch(1, x: 0.40, y: 0.30, size: 2.8, major: 22.0), touch(2, x: 0.30, y: 0.72, state: 5)],
+            timestamp: 1.06,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+        let liftOut = engine.processFrame(
+            deviceID: devID,
+            touches: [touch(1, x: 0.40, y: 0.30, size: 2.8, major: 22.0)],
+            timestamp: 1.10,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+
+        XCTAssertEqual(liftOut.commands, [.performAction(.leftClick, at: cursor)])
+
+        // Lifting rear palm produces .rear rejection and no click.
+        let rearLift = engine.processFrame(
+            deviceID: devID,
+            touches: [],
+            timestamp: 1.12,
+            cursor: cursor,
+            physicalButtonDown: false,
+            physicalLeftDown: false,
+            collectLiveSnapshots: false
+        )
+        XCTAssertTrue(rearLift.commands.isEmpty)
+        XCTAssertEqual(rearLift.events.first?.kind, .rejected(.rear))
+    }
+
+    func testRestingRightFingerDoesNotBlockLeftZoneTap() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let cursor = CGPoint(x: 300, y: 300)
+
+        // Middle finger rests quietly on right zone starting at t=1.00.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.70)], timestamp: 1.00, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.70, state: 5)], timestamp: 1.50, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+
+        // Index finger taps left zone cleanly while middle finger stays down.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.70, state: 5), touch(2, x: 0.28, y: 0.70)], timestamp: 1.80, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.70, state: 5), touch(2, x: 0.28, y: 0.70, state: 5)], timestamp: 1.84, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let tapLift = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.70, state: 5)], timestamp: 1.88, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+
+        XCTAssertEqual(tapLift.commands, [.performAction(.leftClick, at: cursor)])
+    }
+
+    func testMiddleZoneEnabledProducesMiddleClick() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[2]) // Three-Zone Browser
+        let cursor = CGPoint(x: 100, y: 100)
+
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.55, y: 0.72)], timestamp: 2.00, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.55, y: 0.72, state: 5)], timestamp: 2.04, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let lift = engine.processFrame(deviceID: devID, touches: [], timestamp: 2.09, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+
+        XCTAssertEqual(lift.commands, [.performAction(.middleClick, at: cursor)])
+    }
+
+    func testTwoFingerChordFiresBoundShortcut() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[2]) // twoFingerTap -> Cmd+W
+        let cursor = CGPoint(x: 100, y: 100)
+
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72)], timestamp: 3.00, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72, state: 5), touch(2, x: 0.80, y: 0.72)], timestamp: 3.02, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72, state: 5), touch(2, x: 0.80, y: 0.72, state: 5)], timestamp: 3.05, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let midLift = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.80, y: 0.72, state: 5)], timestamp: 3.08, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(midLift.commands.isEmpty)
+
+        let lastLift = engine.processFrame(deviceID: devID, touches: [], timestamp: 3.10, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let expectedShortcut = ShortcutBinding(keyCode: 13, modifiers: ShortcutBinding.flagCommand, display: "⌘W")
+        XCTAssertEqual(lastLift.commands, [.performAction(.shortcut(expectedShortcut), at: cursor)])
+    }
+
+    func testTapAndAHalfDragFlickerGraceAndTimeout() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let p0 = CGPoint(x: 500, y: 500)
+        let p1 = CGPoint(x: 506, y: 500)
+
+        // First left tap
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70)], timestamp: 4.00, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70, state: 5)], timestamp: 4.03, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let firstTap = engine.processFrame(deviceID: devID, touches: [], timestamp: 4.07, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(firstTap.commands, [.performAction(.leftClick, at: p0)])
+
+        // Second touch lands within 320ms and cursor moves >= 4px -> drag starts.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70)], timestamp: 4.18, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let startOut = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70, state: 5)], timestamp: 4.22, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(startOut.commands, [.dragStart(origin: p0, current: p1)])
+        XCTAssertTrue(engine.dragging)
+
+        // Brief capacitive flicker lift -> schedules grace check instead of dropping immediately.
+        let flickerOut = engine.processFrame(deviceID: devID, touches: [], timestamp: 4.40, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        guard case .scheduleDragGraceCheck(let gen1, let delay)? = flickerOut.commands.first else {
+            return XCTFail("Expected scheduleDragGraceCheck")
+        }
+        XCTAssertEqual(delay, 0.07, accuracy: 0.001)
+        XCTAssertTrue(engine.dragging)
+
+        // Finger reappears within 40ms -> seamless re-attach; old timer is ignored.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(3, x: 0.31, y: 0.70, state: 5)], timestamp: 4.44, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let staleTimeout = engine.handleDragGraceTimeout(generation: gen1, timestamp: 4.47, cursor: p1)
+        XCTAssertTrue(staleTimeout.commands.isEmpty)
+        XCTAssertTrue(engine.dragging)
+
+        // Real lift -> grace timeout expires -> dragEnd emitted.
+        let finalLift = engine.processFrame(deviceID: devID, touches: [], timestamp: 4.60, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        guard case .scheduleDragGraceCheck(let gen2, _)? = finalLift.commands.first else {
+            return XCTFail("Expected second scheduleDragGraceCheck")
+        }
+        let endOut = engine.handleDragGraceTimeout(generation: gen2, timestamp: 4.67, cursor: p1)
+        XCTAssertEqual(endOut.commands, [.dragEnd(at: p1)])
+        XCTAssertFalse(engine.dragging)
+    }
+
+    func testPhysicalLeftClickDuringDragCancelsWithoutMouseUp() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let p0 = CGPoint(x: 100, y: 100)
+        let p1 = CGPoint(x: 110, y: 100)
+
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70)], timestamp: 5.00, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.30, y: 0.70, state: 5)], timestamp: 5.03, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [], timestamp: 5.06, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70)], timestamp: 5.15, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70, state: 5)], timestamp: 5.19, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(engine.dragging)
+
+        let physCancel = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70, state: 5)], timestamp: 5.25, cursor: p1, physicalButtonDown: true, physicalLeftDown: true, collectLiveSnapshots: false)
+        XCTAssertTrue(physCancel.commands.isEmpty)
+        XCTAssertFalse(engine.dragging)
+    }
+
+    func testProfileJSONRoundTripAndGuidedCalibrator() throws {
+        let original = TapProfile.builtInPresets[2]
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(TapProfile.self, from: data)
+        XCTAssertEqual(decoded, original)
+
+        let left = (0..<5).map { _ in CalibrationSample(x: 0.30, y: 0.70, size: 1.2, majorAxis: 11.0) }
+        let right = (0..<5).map { _ in CalibrationSample(x: 0.80, y: 0.72, size: 1.3, majorAxis: 11.5) }
+        let palm = (0..<4).map { _ in CalibrationSample(x: 0.50, y: 0.22, size: 3.1, majorAxis: 24.0) }
+        let rec = GuidedCalibrator.computeRecommendation(left: left, right: right, palm: palm)
+
+        XCTAssertEqual(rec.splitX, 0.55, accuracy: 0.01)
+        XCTAssertGreaterThan(rec.minY, 0.25)
+        XCTAssertLessThan(rec.minY, 0.65)
+        XCTAssertGreaterThan(rec.maxTouchSize, 1.8)
+        XCTAssertLessThan(rec.maxTouchSize, 3.1)
+        XCTAssertGreaterThan(rec.maxMajorAxis, 14.0)
+        XCTAssertLessThan(rec.maxMajorAxis, 24.0)
+    }
+}
