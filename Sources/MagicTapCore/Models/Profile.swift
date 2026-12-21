@@ -128,6 +128,7 @@ public enum GestureAction: Codable, Equatable, Hashable, Sendable {
     case middleClick
     case doubleClick
     case dragHold
+    case dragToggle
     case shortcut(ShortcutBinding)
 
     public var isNone: Bool {
@@ -143,6 +144,7 @@ public enum GestureAction: Codable, Equatable, Hashable, Sendable {
         case .middleClick: return "Middle Click"
         case .doubleClick: return "Double Click"
         case .dragHold: return "Drag Hold"
+        case .dragToggle: return "Toggle Drag"
         case .shortcut(let s): return s.display
         }
     }
@@ -184,7 +186,7 @@ public struct TapProfile: Identifiable, Codable, Equatable, Sendable {
         .rightTap: .rightClick,
         .middleTap: .none,
         .leftTapHoldDrag: .dragHold,
-        .twoFingerTap: .none,
+        .twoFingerTap: .dragToggle,
         .threeFingerTap: .none
     ]
 
@@ -214,7 +216,7 @@ public struct TapProfile: Identifiable, Codable, Equatable, Sendable {
                     .rightTap: .leftClick,
                     .middleTap: .none,
                     .leftTapHoldDrag: .dragHold,
-                    .twoFingerTap: .none,
+                    .twoFingerTap: .dragToggle,
                     .threeFingerTap: .none
                 ]
             ),

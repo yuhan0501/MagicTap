@@ -96,6 +96,7 @@
 "action.middle" = "中键点击";
 "action.double" = "双击";
 "action.drag" = "按住拖动";
+"action.dragToggle" = "拖动开关（轻点锁定/放下）";
 "action.shortcuts" = "常用快捷键";
 "analytics.title" = "触控分析与图表";
 "analytics.reset" = "清空统计";

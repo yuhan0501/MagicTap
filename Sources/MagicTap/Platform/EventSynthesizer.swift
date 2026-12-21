@@ -27,7 +27,7 @@ final class EventSynthesizer {
 
     func execute(_ action: GestureAction, at point: CGPoint, doubleTapEnabled: Bool) {
         switch action {
-        case .none, .dragHold:
+        case .none, .dragHold, .dragToggle:
             break
         case .leftClick:
             postClick(button: .left, at: point, count: nextLeftClickCount(at: point, enabled: doubleTapEnabled))

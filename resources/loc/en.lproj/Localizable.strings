@@ -96,6 +96,7 @@
 "action.middle" = "Middle Click";
 "action.double" = "Double Click";
 "action.drag" = "Drag Hold";
+"action.dragToggle" = "Toggle Drag (Lock)";
 "action.shortcuts" = "Shortcuts";
 "analytics.title" = "Touch Analytics & Charts";
 "analytics.reset" = "Reset Stats";

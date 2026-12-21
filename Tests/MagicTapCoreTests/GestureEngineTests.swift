@@ -237,4 +237,57 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(resetCmds, [.dragEnd(at: p2)])
         XCTAssertFalse(engine.dragging)
     }
+
+    func testTwoFingerTapDragLockStartRearIgnoredAndSingleTapRelease() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let p0 = CGPoint(x: 200, y: 200)
+        let p1 = CGPoint(x: 340, y: 260)
+
+        // 1. Two-finger simultaneous tap starts locked drag.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72)], timestamp: 20.00, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72, state: 5), touch(2, x: 0.78, y: 0.72)], timestamp: 20.02, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.28, y: 0.72, state: 5), touch(2, x: 0.78, y: 0.72, state: 5)], timestamp: 20.06, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let midLift = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.78, y: 0.72, state: 5)], timestamp: 20.08, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(midLift.commands.isEmpty)
+        let startOut = engine.processFrame(deviceID: devID, touches: [], timestamp: 20.10, cursor: p0, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(startOut.commands, [.dragStart(origin: p0, current: p0)])
+        XCTAssertEqual(startOut.events.first?.kind, .dragStart)
+        XCTAssertTrue(engine.dragging)
+
+        // 2. Watchdog must NOT drop a locked drag after 3.0s without touches.
+        XCTAssertTrue(engine.checkDragWatchdog(timestamp: 23.10, cursor: p1).commands.isEmpty)
+        XCTAssertTrue(engine.dragging)
+
+        // 3. Rear palm brush during locked drag is rejected with .dragging and keeps drag locked.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(3, x: 0.45, y: 0.20, size: 2.8, major: 22.0)], timestamp: 23.20, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(3, x: 0.45, y: 0.20, size: 2.8, major: 22.0, state: 5)], timestamp: 23.24, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let rearOut = engine.processFrame(deviceID: devID, touches: [], timestamp: 23.28, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(rearOut.commands.isEmpty)
+        XCTAssertEqual(rearOut.events.first?.kind, .rejected(.dragging))
+        XCTAssertTrue(engine.dragging)
+
+        // 4. Clean single-finger active-zone tap releases locked drag without emitting an extra click.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(4, x: 0.30, y: 0.70)], timestamp: 23.40, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(4, x: 0.30, y: 0.70, state: 5)], timestamp: 23.43, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let releaseOut = engine.processFrame(deviceID: devID, touches: [], timestamp: 23.46, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(releaseOut.commands, [.dragEnd(at: p1)])
+        XCTAssertEqual(releaseOut.events.first?.kind, .dragEnd)
+        XCTAssertFalse(engine.dragging)
+
+        // 5. Second two-finger tap toggles locked drag off cleanly.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(5, x: 0.28, y: 0.72)], timestamp: 24.00, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(5, x: 0.28, y: 0.72, state: 5), touch(6, x: 0.78, y: 0.72)], timestamp: 24.02, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(5, x: 0.28, y: 0.72, state: 5), touch(6, x: 0.78, y: 0.72, state: 5)], timestamp: 24.06, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let startOut2 = engine.processFrame(deviceID: devID, touches: [], timestamp: 24.10, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(startOut2.commands, [.dragStart(origin: p1, current: p1)])
+        XCTAssertTrue(engine.dragging)
+
+        _ = engine.processFrame(deviceID: devID, touches: [touch(7, x: 0.28, y: 0.72)], timestamp: 24.30, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(7, x: 0.28, y: 0.72, state: 5), touch(8, x: 0.78, y: 0.72)], timestamp: 24.32, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(7, x: 0.28, y: 0.72, state: 5), touch(8, x: 0.78, y: 0.72, state: 5)], timestamp: 24.36, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let endOut2 = engine.processFrame(deviceID: devID, touches: [], timestamp: 24.40, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(endOut2.commands, [.dragEnd(at: p1)])
+        XCTAssertEqual(endOut2.events.first?.kind, .dragEnd)
+        XCTAssertFalse(engine.dragging)
+    }
 }

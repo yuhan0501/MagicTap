@@ -80,8 +80,9 @@ public final class GestureEngine {
     private var lastPhysicalTime: Double = 0
     private var lastPostTime: Double = 0
 
-    // Tap-and-a-half drag state
+    // Tap-and-a-half & two-finger drag state
     private var isDragging: Bool = false
+    private var isDragLocked: Bool = false
     private var dragDeviceID: UInt64?
     private var dragContactID: Int32?
     private var dragLiftGeneration: Int = 0
@@ -100,6 +101,7 @@ public final class GestureEngine {
         var cmds: [EngineCommand] = []
         if isDragging {
             isDragging = false
+            isDragLocked = false
             dragDeviceID = nil
             dragContactID = nil
             dragLiftGeneration += 1
@@ -118,6 +120,7 @@ public final class GestureEngine {
     public func forceEndDrag(at cursor: CGPoint) -> [EngineCommand] {
         guard isDragging else { return [] }
         isDragging = false
+        isDragLocked = false
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
@@ -127,6 +130,7 @@ public final class GestureEngine {
 
     public func cancelDragWithoutMouseUp() {
         isDragging = false
+        isDragLocked = false
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
@@ -134,10 +138,11 @@ public final class GestureEngine {
     }
 
     public func checkDragWatchdog(timestamp: Double, cursor: CGPoint, timeout: Double = 1.5) -> EngineFrameOutput {
-        guard isDragging, lastDragActivityTime > 0, (timestamp - lastDragActivityTime) > timeout else {
+        guard isDragging, !isDragLocked, lastDragActivityTime > 0, (timestamp - lastDragActivityTime) > timeout else {
             return EngineFrameOutput()
         }
         isDragging = false
+        isDragLocked = false
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
@@ -164,10 +169,11 @@ public final class GestureEngine {
     }
 
     public func handleDragGraceTimeout(generation: Int, timestamp: Double, cursor: CGPoint) -> EngineFrameOutput {
-        guard isDragging, dragContactID == nil, dragLiftGeneration == generation else {
+        guard isDragging, !isDragLocked, dragContactID == nil, dragLiftGeneration == generation else {
             return EngineFrameOutput()
         }
         isDragging = false
+        isDragLocked = false
         dragDeviceID = nil
         dragContactID = nil
         dragLiftGeneration += 1
@@ -214,9 +220,11 @@ public final class GestureEngine {
             lastPhysicalTime = timestamp
             if isDragging {
                 isDragging = false
+                isDragLocked = false
                 dragDeviceID = nil
                 dragContactID = nil
                 dragLiftGeneration += 1
+                lastDragActivityTime = 0
                 lastDragEndTime = timestamp
                 if !physicalLeftDown {
                     commands.append(.dragEnd(at: cursor))
@@ -257,7 +265,7 @@ public final class GestureEngine {
                 )
 
                 // Seamless re-attach during the 70ms capacitive-flicker grace period.
-                if isDragging && dragContactID == nil && dragDeviceID == deviceID && z0.isActive {
+                if isDragging && !isDragLocked && dragContactID == nil && dragDeviceID == deviceID && z0.isActive {
                     dragContactID = sample.identifier
                     dragLiftGeneration += 1
                     lastDragActivityTime = timestamp
@@ -467,6 +475,32 @@ public final class GestureEngine {
                         events.append(makeEvent(timestamp, centerX, centerY, totalDur, grp.maxMove, cursorDev, grp.maxSize, grp.maxMajor, c.startZone, .rejected(.unbound)))
                     } else if debounceHit {
                         events.append(makeEvent(timestamp, centerX, centerY, totalDur, grp.maxMove, cursorDev, grp.maxSize, grp.maxMajor, c.startZone, .rejected(.debounce)))
+                    } else if action == .dragToggle {
+                        lastLeftTapTime = 0
+                        lastPostTime = timestamp
+                        if isDragging {
+                            isDragging = false
+                            isDragLocked = false
+                            dragDeviceID = nil
+                            dragContactID = nil
+                            dragLiftGeneration += 1
+                            lastDragActivityTime = 0
+                            lastDragEndTime = timestamp
+                            if !isMutedForCalibration {
+                                commands.append(.dragEnd(at: cursor))
+                            }
+                            events.append(makeEvent(timestamp, centerX, centerY, totalDur, grp.maxMove, cursorDev, grp.maxSize, grp.maxMajor, c.startZone, .dragEnd))
+                        } else {
+                            isDragging = true
+                            isDragLocked = true
+                            dragDeviceID = deviceID
+                            dragContactID = nil
+                            lastDragActivityTime = timestamp
+                            if !isMutedForCalibration {
+                                commands.append(.dragStart(origin: cursor, current: cursor))
+                            }
+                            events.append(makeEvent(timestamp, centerX, centerY, totalDur, grp.maxMove, cursorDev, grp.maxSize, grp.maxMajor, c.startZone, .dragStart))
+                        }
                     } else {
                         lastLeftTapTime = 0
                         lastPostTime = timestamp
@@ -477,6 +511,39 @@ public final class GestureEngine {
                     }
                 } else {
                     chords[cid] = grp
+                }
+                contacts.remove(at: i)
+                continue
+            }
+
+            // In two-finger drag lock mode, only a clean single-finger active-zone tap releases the drag (without clicking).
+            if isDragging && isDragLocked {
+                let palmBlocked = isPalmOversized(maxSize: c.maxSize, maxMajor: c.maxMajorAxis, config: rej)
+                let cleanReleaseTap = c.startZone.isActive
+                    && c.touched
+                    && dur >= rej.minTapDuration
+                    && c.frames >= 2
+                    && dur < rej.maxTapDuration
+                    && Double(c.maxSurfaceMove) < rej.maxSurfaceMove
+                    && !c.sawPhysicalButton
+                    && cursorDev <= rej.maxCursorMove
+                    && !palmBlocked
+                if cleanReleaseTap {
+                    isDragging = false
+                    isDragLocked = false
+                    dragDeviceID = nil
+                    dragContactID = nil
+                    dragLiftGeneration += 1
+                    lastDragActivityTime = 0
+                    lastDragEndTime = timestamp
+                    lastLeftTapTime = 0
+                    lastPostTime = timestamp
+                    if !isMutedForCalibration {
+                        commands.append(.dragEnd(at: cursor))
+                    }
+                    events.append(makeEvent(timestamp, c.startX, c.startY, dur, c.maxSurfaceMove, cursorDev, c.maxSize, c.maxMajorAxis, c.startZone, .dragEnd))
+                } else {
+                    events.append(makeEvent(timestamp, c.startX, c.startY, dur, c.maxSurfaceMove, cursorDev, c.maxSize, c.maxMajorAxis, c.startZone, .rejected(.dragging)))
                 }
                 contacts.remove(at: i)
                 continue

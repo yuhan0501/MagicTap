@@ -183,6 +183,7 @@ struct RulesEditorView: View {
                 Button(L("action.right", "Right Click")) { state.setBinding(.rightClick, for: trigger) }
                 Button(L("action.middle", "Middle Click")) { state.setBinding(.middleClick, for: trigger) }
                 Button(L("action.double", "Double Click")) { state.setBinding(.doubleClick, for: trigger) }
+                Button(L("action.dragToggle", "Toggle Drag (Lock)")) { state.setBinding(.dragToggle, for: trigger) }
                 Divider()
                 Menu(L("action.shortcuts", "Shortcuts")) {
                     ForEach(ShortcutBinding.presets, id: \.self) { preset in
@@ -291,6 +292,7 @@ struct RulesEditorView: View {
         case .middleClick: return L("action.middle", "Middle Click")
         case .doubleClick: return L("action.double", "Double Click")
         case .dragHold: return L("action.drag", "Drag Hold")
+        case .dragToggle: return L("action.dragToggle", "Toggle Drag (Lock)")
         case .shortcut(let s): return s.display
         }
     }
