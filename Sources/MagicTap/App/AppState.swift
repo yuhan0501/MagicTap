@@ -41,7 +41,9 @@ final class AppState: ObservableObject {
     @Published var fallbackProfileID: UUID
     @Published var autoSwitchByApp: Bool
     @Published var enabled: Bool
+    @Published var showDragCursorIndicator: Bool
     @Published var isDragging: Bool = false
+    @Published var isDragLocked: Bool = false
     @Published var isTrusted: Bool = AXIsProcessTrusted()
     @Published var connectedMice: Int = 0
     @Published var autoSwitchedAppName: String?
@@ -79,6 +81,7 @@ final class AppState: ObservableObject {
             ? cfg.fallbackProfileID : cfg.profiles[0].id
         self.autoSwitchByApp = cfg.autoSwitchByApp
         self.enabled = cfg.enabled
+        self.showDragCursorIndicator = cfg.showDragCursorIndicator
     }
 
     var activeProfile: TapProfile {
@@ -138,6 +141,12 @@ final class AppState: ObservableObject {
     func toggleEnabled() {
         enabled.toggle()
         controller?.updateEnabled(enabled)
+        persist()
+        onStatusChange?()
+    }
+
+    func toggleDragCursorIndicator(_ value: Bool) {
+        showDragCursorIndicator = value
         persist()
         onStatusChange?()
     }
@@ -354,7 +363,8 @@ final class AppState: ObservableObject {
             selectedProfileID: fallbackProfileID,
             fallbackProfileID: fallbackProfileID,
             autoSwitchByApp: autoSwitchByApp,
-            enabled: enabled
+            enabled: enabled,
+            showDragCursorIndicator: showDragCursorIndicator
         ))
     }
 }

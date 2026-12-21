@@ -94,6 +94,16 @@ struct DashboardView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+                Toggle(isOn: Binding(
+                    get: { state.showDragCursorIndicator },
+                    set: { state.toggleDragCursorIndicator($0) }
+                )) {
+                    Text(L("sidebar.dragIndicator", "Drag Cursor Indicator"))
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("sidebar.profile", "ACTIVE PROFILE"))
                         .font(.system(size: 9.5, weight: .semibold))
@@ -109,9 +119,14 @@ struct DashboardView: View {
                 }
 
                 if state.isDragging {
-                    Label(L("sidebar.dragging", "Dragging Active"), systemImage: "hand.point.up.left.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.purple)
+                    Label(
+                        state.isDragLocked
+                            ? L("sidebar.dragLocked", "Drag Locked")
+                            : L("sidebar.dragging", "Dragging Active"),
+                        systemImage: state.isDragLocked ? "lock.fill" : "hand.point.up.left.fill"
+                    )
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(state.isDragLocked ? .purple : .blue)
                 }
                 if !state.isTrusted {
                     Label(L("sidebar.noperm", "Needs Accessibility"), systemImage: "exclamationmark.triangle.fill")

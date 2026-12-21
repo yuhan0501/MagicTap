@@ -20,6 +20,7 @@ final class ClosableWindow: NSWindow {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let appState = AppState()
+    private let dragOverlay = DragCursorOverlay()
     private var controller: MultitouchController!
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller = MultitouchController(initialProfile: appState.activeProfile, enabled: appState.enabled)
         appState.controller = controller
         appState.onStatusChange = { [weak self] in
+            self?.syncDragOverlay()
             self?.updateStatusIconOnly()
         }
 
@@ -46,10 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.onEvents = { [weak self] events in
             self?.appState.ingestEvents(events)
         }
-        controller.onDraggingChanged = { [weak self] dragging in
+        controller.onDraggingChanged = { [weak self] dragging, locked in
             DispatchQueue.main.async {
-                self?.appState.isDragging = dragging
-                self?.updateStatusIconOnly()
+                guard let self else { return }
+                self.appState.isDragging = dragging
+                self.appState.isDragLocked = locked
+                self.syncDragOverlay()
+                self.updateStatusIconOnly()
             }
         }
         controller.onDeviceStatusChanged = { [weak self] count in
@@ -97,7 +102,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        dragOverlay.hide()
         controller.stop()
+    }
+
+    private func syncDragOverlay() {
+        if appState.isDragging && appState.showDragCursorIndicator {
+            dragOverlay.show(locked: appState.isDragLocked)
+        } else {
+            dragOverlay.hide()
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

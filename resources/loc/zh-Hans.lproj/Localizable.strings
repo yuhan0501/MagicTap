@@ -28,6 +28,8 @@
 "sidebar.profile" = "当前方案";
 "sidebar.autoswitched" = "自动切换：%@";
 "sidebar.dragging" = "正在拖动";
+"sidebar.dragLocked" = "拖动已锁定";
+"sidebar.dragIndicator" = "拖动光标提示";
 "sidebar.noperm" = "需要辅助功能权限";
 "surface.title" = "交互式触控面板";
 "surface.heatmap" = "热力图";

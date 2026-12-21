@@ -58,7 +58,7 @@ final class MultitouchController {
 
     var onLiveTouches: (([LiveTouchSnapshot]) -> Void)?
     var onEvents: (([TouchEventRecord]) -> Void)?
-    var onDraggingChanged: ((Bool) -> Void)?
+    var onDraggingChanged: ((Bool, Bool) -> Void)?
     var onDeviceStatusChanged: ((Int) -> Void)?
 
     init(initialProfile: TapProfile, enabled: Bool) {
@@ -70,7 +70,7 @@ final class MultitouchController {
         interceptor.onPhysicalLeftDownDuringDrag = { [weak self] in
             guard let self else { return }
             self.engineLock.withLock { $0.cancelDragWithoutMouseUp() }
-            self.onDraggingChanged?(false)
+            self.onDraggingChanged?(false, false)
         }
         interceptor.onPhysicalRightDownDuringDrag = { [weak self] in
             self?.forceEndDragIfActive()
@@ -242,15 +242,15 @@ final class MultitouchController {
             case .performAction(let action, let point):
                 synthesizer.execute(action, at: point, doubleTapEnabled: true)
             case .dragStart(let origin, let current):
-                let stillDragging = engineLock.withLock { $0.dragging }
+                let (stillDragging, isLocked) = engineLock.withLock { ($0.dragging, $0.dragLocked) }
                 guard stillDragging else { continue }
                 interceptor.setDragging(true)
                 synthesizer.postDragStart(origin: origin, current: current)
-                onDraggingChanged?(true)
+                onDraggingChanged?(true, isLocked)
             case .dragEnd(let point):
                 interceptor.setDragging(false)
                 synthesizer.postDragEnd(at: point)
-                onDraggingChanged?(false)
+                onDraggingChanged?(false, false)
             case .scheduleDragGraceCheck(let generation, let delay):
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self else { return }

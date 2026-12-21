@@ -96,6 +96,7 @@ public final class GestureEngine {
     }
 
     public var dragging: Bool { isDragging }
+    public var dragLocked: Bool { isDragging && isDragLocked }
 
     public func resetContacts(cursor: CGPoint = .zero) -> [EngineCommand] {
         var cmds: [EngineCommand] = []

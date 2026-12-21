@@ -7,6 +7,42 @@ struct StoredConfig: Codable {
     var fallbackProfileID: UUID
     var autoSwitchByApp: Bool
     var enabled: Bool
+    var showDragCursorIndicator: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case profiles
+        case selectedProfileID
+        case fallbackProfileID
+        case autoSwitchByApp
+        case enabled
+        case showDragCursorIndicator
+    }
+
+    init(
+        profiles: [TapProfile],
+        selectedProfileID: UUID,
+        fallbackProfileID: UUID,
+        autoSwitchByApp: Bool,
+        enabled: Bool,
+        showDragCursorIndicator: Bool = true
+    ) {
+        self.profiles = profiles
+        self.selectedProfileID = selectedProfileID
+        self.fallbackProfileID = fallbackProfileID
+        self.autoSwitchByApp = autoSwitchByApp
+        self.enabled = enabled
+        self.showDragCursorIndicator = showDragCursorIndicator
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.profiles = try c.decode([TapProfile].self, forKey: .profiles)
+        self.selectedProfileID = try c.decode(UUID.self, forKey: .selectedProfileID)
+        self.fallbackProfileID = try c.decode(UUID.self, forKey: .fallbackProfileID)
+        self.autoSwitchByApp = try c.decode(Bool.self, forKey: .autoSwitchByApp)
+        self.enabled = try c.decode(Bool.self, forKey: .enabled)
+        self.showDragCursorIndicator = try c.decodeIfPresent(Bool.self, forKey: .showDragCursorIndicator) ?? true
+    }
 }
 
 final class ProfileStore {

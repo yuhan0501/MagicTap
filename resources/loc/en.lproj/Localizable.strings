@@ -28,6 +28,8 @@
 "sidebar.profile" = "ACTIVE PROFILE";
 "sidebar.autoswitched" = "Auto: %@";
 "sidebar.dragging" = "Dragging Active";
+"sidebar.dragLocked" = "Drag Locked";
+"sidebar.dragIndicator" = "Drag Cursor Indicator";
 "sidebar.noperm" = "Needs Accessibility";
 "surface.title" = "Interactive Touch Surface";
 "surface.heatmap" = "Heatmap";

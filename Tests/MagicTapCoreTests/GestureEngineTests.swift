@@ -143,6 +143,7 @@ final class GestureEngineTests: XCTestCase {
         let startOut = engine.processFrame(deviceID: devID, touches: [touch(2, x: 0.30, y: 0.70, state: 5)], timestamp: 4.22, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
         XCTAssertEqual(startOut.commands, [.dragStart(origin: p0, current: p1)])
         XCTAssertTrue(engine.dragging)
+        XCTAssertFalse(engine.dragLocked)
 
         // Brief capacitive flicker lift -> schedules grace check instead of dropping immediately.
         let flickerOut = engine.processFrame(deviceID: devID, touches: [], timestamp: 4.40, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
@@ -253,6 +254,7 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(startOut.commands, [.dragStart(origin: p0, current: p0)])
         XCTAssertEqual(startOut.events.first?.kind, .dragStart)
         XCTAssertTrue(engine.dragging)
+        XCTAssertTrue(engine.dragLocked)
 
         // 2. Watchdog must NOT drop a locked drag after 3.0s without touches.
         XCTAssertTrue(engine.checkDragWatchdog(timestamp: 23.10, cursor: p1).commands.isEmpty)
@@ -273,6 +275,7 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(releaseOut.commands, [.dragEnd(at: p1)])
         XCTAssertEqual(releaseOut.events.first?.kind, .dragEnd)
         XCTAssertFalse(engine.dragging)
+        XCTAssertFalse(engine.dragLocked)
 
         // 5. Second two-finger tap toggles locked drag off cleanly.
         _ = engine.processFrame(deviceID: devID, touches: [touch(5, x: 0.28, y: 0.72)], timestamp: 24.00, cursor: p1, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
@@ -289,5 +292,6 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertEqual(endOut2.commands, [.dragEnd(at: p1)])
         XCTAssertEqual(endOut2.events.first?.kind, .dragEnd)
         XCTAssertFalse(engine.dragging)
+        XCTAssertFalse(engine.dragLocked)
     }
 }
