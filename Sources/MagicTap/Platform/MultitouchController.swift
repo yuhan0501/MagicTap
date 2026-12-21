@@ -44,6 +44,7 @@ private func ioServiceCallback(refcon: UnsafeMutableRawPointer?, iterator: io_it
 final class MultitouchController {
     private let engineLock = OSAllocatedUnfairLock<GestureEngine>(initialState: GestureEngine())
     private let synthesizer = EventSynthesizer()
+    private let eventLogger = EventRingLogger()
     private let deviceQueue = DispatchQueue(label: "com.yuhan.magictap.devices")
     let interceptor = InputInterceptor()
 
@@ -124,6 +125,7 @@ final class MultitouchController {
             }
             self.execute(out.commands)
             if !out.events.isEmpty {
+                self.eventLogger.record(out.events)
                 self.onEvents?(out.events)
             }
         }
@@ -139,6 +141,7 @@ final class MultitouchController {
         deviceQueue.sync {
             MTBridgeDetachAll()
         }
+        eventLogger.flushSync()
     }
 
     func updateProfile(_ profile: TapProfile) {
@@ -213,6 +216,7 @@ final class MultitouchController {
         execute(output.commands)
 
         if !output.events.isEmpty {
+            eventLogger.record(output.events)
             DispatchQueue.main.async { [weak self] in
                 self?.onEvents?(output.events)
             }
@@ -263,6 +267,7 @@ final class MultitouchController {
                     }
                     self.execute(out.commands)
                     if !out.events.isEmpty {
+                        self.eventLogger.record(out.events)
                         self.onEvents?(out.events)
                     }
                 }

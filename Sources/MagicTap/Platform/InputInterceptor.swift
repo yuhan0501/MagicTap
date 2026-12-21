@@ -264,7 +264,26 @@ enum AppLog {
         return f
     }()
 
+    private static let maxLogBytes = 256 * 1024
+    private static let keepLogBytes = 64 * 1024
+
     static func redirectStderr() {
+        let url = URL(fileURLWithPath: logPath)
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: logPath),
+           let size = attrs[.size] as? Int,
+           size > maxLogBytes,
+           let data = try? Data(contentsOf: url) {
+            let start = max(0, data.count - keepLogBytes)
+            var tail = data.subdata(in: start..<data.count)
+            if let newlineIdx = tail.firstIndex(of: 0x0A) {
+                tail = tail.subdata(in: tail.index(after: newlineIdx)..<tail.endIndex)
+            }
+            try? tail.write(to: url, options: .atomic)
+        }
+
         logPath.withCString { path in
             _ = freopen(path, "a", stderr)
         }

@@ -294,4 +294,27 @@ final class GestureEngineTests: XCTestCase {
         XCTAssertFalse(engine.dragging)
         XCTAssertFalse(engine.dragLocked)
     }
+
+    func testRestingFingerThatMovedEarlierDoesNotBlockSubsequentLeftTap() {
+        let engine = GestureEngine(profile: TapProfile.builtInPresets[0])
+        let cursor = CGPoint(x: 320, y: 320)
+
+        // Part A: Right finger lands, drifts 0.08 (>= 0.06 scroll trigger), then stays stationary (<= 0.002 noise).
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.66)], timestamp: 30.00, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.74, state: 5)], timestamp: 30.05, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.742, state: 5)], timestamp: 30.18, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+
+        // After > 150ms cooldown, clean left tap must succeed even though the right finger never lifted.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.741, state: 5), touch(2, x: 0.28, y: 0.70)], timestamp: 30.26, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.742, state: 5), touch(2, x: 0.28, y: 0.70, state: 5)], timestamp: 30.30, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let allowedLift = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.741, state: 5)], timestamp: 30.35, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertEqual(allowedLift.commands, [.performAction(.leftClick, at: cursor)])
+
+        // Part B: Same resting right finger resumes active sliding -> concurrent left tap IS rejected as .scrolling.
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.78, state: 5), touch(3, x: 0.28, y: 0.70)], timestamp: 31.00, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        _ = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.82, state: 5), touch(3, x: 0.28, y: 0.70, state: 5)], timestamp: 31.06, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        let blockedLift = engine.processFrame(deviceID: devID, touches: [touch(1, x: 0.78, y: 0.86, state: 5)], timestamp: 31.12, cursor: cursor, physicalButtonDown: false, physicalLeftDown: false, collectLiveSnapshots: false)
+        XCTAssertTrue(blockedLift.commands.isEmpty)
+        XCTAssertEqual(blockedLift.events.first?.kind, .rejected(.scrolling))
+    }
 }

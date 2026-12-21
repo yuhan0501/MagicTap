@@ -41,6 +41,10 @@ public final class GestureEngine {
         var x: Float
         var y: Float
         var maxSurfaceMove: Float = 0
+        var motionAnchorX: Float
+        var motionAnchorY: Float
+        var motionAnchorTime: Double
+        var lastScrollMoveTime: Double = 0
         var maxSize: Float
         var maxMajorAxis: Float
         var lastSize: Float
@@ -292,6 +296,9 @@ public final class GestureEngine {
                     startZone: z0,
                     x: sample.x,
                     y: sample.y,
+                    motionAnchorX: sample.x,
+                    motionAnchorY: sample.y,
+                    motionAnchorTime: timestamp,
                     maxSize: sample.size,
                     maxMajorAxis: sample.majorAxis,
                     lastSize: sample.size,
@@ -377,9 +384,30 @@ public final class GestureEngine {
                     }
                 }
 
-                if Double(contacts[idx].maxSurfaceMove) >= rej.scrollTriggerMove && !isThisDragging {
-                    contacts[idx].scrolled = true
-                    lastScrollTime = timestamp
+                if !isThisDragging {
+                    if !contacts[idx].scrolled {
+                        if Double(contacts[idx].maxSurfaceMove) >= rej.scrollTriggerMove {
+                            contacts[idx].scrolled = true
+                            contacts[idx].lastScrollMoveTime = timestamp
+                            contacts[idx].motionAnchorX = sample.x
+                            contacts[idx].motionAnchorY = sample.y
+                            contacts[idx].motionAnchorTime = timestamp
+                            lastScrollTime = timestamp
+                        }
+                    } else {
+                        let recentMove = hypot(sample.x - contacts[idx].motionAnchorX, sample.y - contacts[idx].motionAnchorY)
+                        if Double(recentMove) >= 0.015 {
+                            contacts[idx].lastScrollMoveTime = timestamp
+                            contacts[idx].motionAnchorX = sample.x
+                            contacts[idx].motionAnchorY = sample.y
+                            contacts[idx].motionAnchorTime = timestamp
+                            lastScrollTime = timestamp
+                        } else if (timestamp - contacts[idx].motionAnchorTime) >= 0.12 {
+                            contacts[idx].motionAnchorX = sample.x
+                            contacts[idx].motionAnchorY = sample.y
+                            contacts[idx].motionAnchorTime = timestamp
+                        }
+                    }
                 }
 
                 if let cid = contacts[idx].chordID, var grp = chords[cid] {
@@ -551,7 +579,12 @@ public final class GestureEngine {
             }
 
             let otherScrolling = contacts.contains { other in
-                other.id != c.id && other.deviceID == deviceID && other.seenInFrame && other.startZone.isActive && other.scrolled
+                other.id != c.id
+                    && other.deviceID == deviceID
+                    && other.seenInFrame
+                    && other.startZone.isActive
+                    && other.scrolled
+                    && (timestamp - other.lastScrollMoveTime) < rej.scrollCooldown
             }
             let palmBlocked = isPalmOversized(maxSize: c.maxSize, maxMajor: c.maxMajorAxis, config: rej)
 
