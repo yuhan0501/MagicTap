@@ -85,12 +85,12 @@ struct AnalyticsChartsView: View {
                                     .symbolSize(34)
                                 }
 
-                                RuleMark(x: .value("Max Tap", state.activeProfile.rejection.maxTapDuration * 1000.0))
+                                RuleMark(x: .value("Max Tap", state.profile.rejection.maxTapDuration * 1000.0))
                                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                                     .foregroundStyle(.orange)
 
-                                if state.activeProfile.rejection.isMaxSizeLimited {
-                                    RuleMark(y: .value("Max Size", state.activeProfile.rejection.maxTouchSize))
+                                if state.profile.rejection.isMaxSizeLimited {
+                                    RuleMark(y: .value("Max Size", state.profile.rejection.maxTouchSize))
                                         .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                                         .foregroundStyle(.red)
                                 }

@@ -1,6 +1,13 @@
 .build/
 .swiftpm/
 build/
+dist/
 *.iconset/
 *.dmg
+*.cer
+*.p12
+*.p8
+*.csr
+*.key
+*.pem
 .DS_Store

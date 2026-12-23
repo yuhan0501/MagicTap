@@ -45,7 +45,7 @@ final class MultitouchController {
     private let engineLock = OSAllocatedUnfairLock<GestureEngine>(initialState: GestureEngine())
     private let synthesizer = EventSynthesizer()
     private let eventLogger = EventRingLogger()
-    private let deviceQueue = DispatchQueue(label: "com.yuhan.magictap.devices")
+    private let deviceQueue = DispatchQueue(label: "vip.himenu.magictap.devices")
     let interceptor = InputInterceptor()
 
     private let uiPublishFlag = OSAllocatedUnfairLock(initialState: false)
@@ -78,6 +78,7 @@ final class MultitouchController {
         }
         interceptor.onTapReset = { [weak self] in
             self?.forceEndDragIfActive()
+            self?.forceEndPinchIfActive()
         }
     }
 
@@ -117,16 +118,29 @@ final class MultitouchController {
 
         watchdogTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let isDragging = self.engineLock.withLock { $0.dragging }
-            guard isDragging else { return }
+            let (isDragging, isPinching) = self.engineLock.withLock { ($0.dragging, $0.pinching) }
+            guard isDragging || isPinching else { return }
+            let now = MonotonicClock.now()
             let cursor = self.interceptor.latestCursorLocation ?? EventSynthesizer.currentCursorLocation()
-            let out = self.engineLock.withLock {
-                $0.checkDragWatchdog(timestamp: MonotonicClock.now(), cursor: cursor, timeout: 1.5)
+        let (cmds, evs) = self.engineLock.withLock { engine -> ([EngineCommand], [TouchEventRecord]) in
+                var cmds: [EngineCommand] = []
+                var evs: [TouchEventRecord] = []
+                if isDragging {
+                    let dragOut = engine.checkDragWatchdog(timestamp: now, cursor: cursor, timeout: 1.5)
+                    cmds.append(contentsOf: dragOut.commands)
+                    evs.append(contentsOf: dragOut.events)
+                }
+                if isPinching {
+                    let pinchOut = engine.checkPinchWatchdog(timestamp: now, cursor: cursor, timeout: 1.5)
+                    cmds.append(contentsOf: pinchOut.commands)
+                    evs.append(contentsOf: pinchOut.events)
+                }
+                return (cmds, evs)
             }
-            self.execute(out.commands)
-            if !out.events.isEmpty {
-                self.eventLogger.record(out.events)
-                self.onEvents?(out.events)
+            self.execute(cmds)
+            if !evs.isEmpty {
+                self.eventLogger.record(evs)
+                self.onEvents?(evs)
             }
         }
     }
@@ -137,6 +151,7 @@ final class MultitouchController {
         watchdogTimer?.invalidate()
         watchdogTimer = nil
         forceEndDragIfActive()
+        forceEndPinchIfActive()
         interceptor.stop()
         deviceQueue.sync {
             MTBridgeDetachAll()
@@ -149,17 +164,27 @@ final class MultitouchController {
     }
 
     func updateEnabled(_ enabled: Bool) {
+        let cursor = EventSynthesizer.currentCursorLocation()
         let cmds = engineLock.withLock { engine -> [EngineCommand] in
             engine.isEnabled = enabled
-            return enabled ? [] : engine.forceEndDrag(at: EventSynthesizer.currentCursorLocation())
+            if enabled { return [] }
+            return engine.forceEndDrag(at: cursor) + engine.forceEndPinch(at: cursor)
+        }
+        if !enabled {
+            interceptor.setPinching(false, cooldown: 0)
         }
         execute(cmds)
     }
 
     func setCalibrationMuted(_ muted: Bool) {
+        let cursor = EventSynthesizer.currentCursorLocation()
         let cmds = engineLock.withLock { engine -> [EngineCommand] in
             engine.isMutedForCalibration = muted
-            return muted ? engine.forceEndDrag(at: EventSynthesizer.currentCursorLocation()) : []
+            if !muted { return [] }
+            return engine.forceEndDrag(at: cursor) + engine.forceEndPinch(at: cursor)
+        }
+        if muted {
+            interceptor.setPinching(false, cooldown: 0)
         }
         execute(cmds)
     }
@@ -179,6 +204,14 @@ final class MultitouchController {
         interceptor.setDragging(false)
         let cmds = engineLock.withLock {
             $0.forceEndDrag(at: EventSynthesizer.currentCursorLocation())
+        }
+        execute(cmds)
+    }
+
+    func forceEndPinchIfActive() {
+        interceptor.setPinching(false, cooldown: 0)
+        let cmds = engineLock.withLock {
+            $0.forceEndPinch(at: EventSynthesizer.currentCursorLocation())
         }
         execute(cmds)
     }
@@ -255,6 +288,14 @@ final class MultitouchController {
                 interceptor.setDragging(false)
                 synthesizer.postDragEnd(at: point)
                 onDraggingChanged?(false, false)
+            case .pinchBegin(let point):
+                interceptor.setPinching(true)
+                synthesizer.postPinchBegin(at: point)
+            case .pinchChange(let magnification, let point):
+                synthesizer.postPinchChange(magnification: magnification, at: point)
+            case .pinchEnd(let point):
+                interceptor.setPinching(false, cooldown: 0.20)
+                synthesizer.postPinchEnd(at: point)
             case .scheduleDragGraceCheck(let generation, let delay):
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self else { return }

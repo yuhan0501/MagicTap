@@ -2,46 +2,70 @@ import Foundation
 import MagicTapCore
 
 struct StoredConfig: Codable {
-    var profiles: [TapProfile]
-    var selectedProfileID: UUID
-    var fallbackProfileID: UUID
-    var autoSwitchByApp: Bool
+    var profile: TapProfile
     var enabled: Bool
     var showDragCursorIndicator: Bool
 
-    enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey {
+        case profile
+        case enabled
+        case showDragCursorIndicator
+        // Legacy multi-profile keys kept solely for migration decoding.
         case profiles
         case selectedProfileID
         case fallbackProfileID
-        case autoSwitchByApp
-        case enabled
-        case showDragCursorIndicator
+    }
+
+    private struct LegacyProfileEntry: Decodable {
+        let id: UUID
+        let profile: TapProfile
+
+        private enum EntryKeys: String, CodingKey {
+            case id
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: EntryKeys.self)
+            self.id = try c.decode(UUID.self, forKey: .id)
+            self.profile = try TapProfile(from: decoder)
+        }
     }
 
     init(
-        profiles: [TapProfile],
-        selectedProfileID: UUID,
-        fallbackProfileID: UUID,
-        autoSwitchByApp: Bool,
-        enabled: Bool,
+        profile: TapProfile = .default,
+        enabled: Bool = true,
         showDragCursorIndicator: Bool = true
     ) {
-        self.profiles = profiles
-        self.selectedProfileID = selectedProfileID
-        self.fallbackProfileID = fallbackProfileID
-        self.autoSwitchByApp = autoSwitchByApp
+        self.profile = profile
         self.enabled = enabled
         self.showDragCursorIndicator = showDragCursorIndicator
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.profiles = try c.decode([TapProfile].self, forKey: .profiles)
-        self.selectedProfileID = try c.decode(UUID.self, forKey: .selectedProfileID)
-        self.fallbackProfileID = try c.decode(UUID.self, forKey: .fallbackProfileID)
-        self.autoSwitchByApp = try c.decode(Bool.self, forKey: .autoSwitchByApp)
-        self.enabled = try c.decode(Bool.self, forKey: .enabled)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         self.showDragCursorIndicator = try c.decodeIfPresent(Bool.self, forKey: .showDragCursorIndicator) ?? true
+
+        if let single = try c.decodeIfPresent(TapProfile.self, forKey: .profile) {
+            self.profile = single
+        } else {
+            let entries = try c.decodeIfPresent([LegacyProfileEntry].self, forKey: .profiles) ?? []
+            let selectedID = try c.decodeIfPresent(UUID.self, forKey: .selectedProfileID)
+            let fallbackID = try c.decodeIfPresent(UUID.self, forKey: .fallbackProfileID)
+            let targetID = selectedID ?? fallbackID
+            if let targetID, let matched = entries.first(where: { $0.id == targetID }) {
+                self.profile = matched.profile
+            } else {
+                self.profile = entries.first?.profile ?? .default
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(profile, forKey: .profile)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(showDragCursorIndicator, forKey: .showDragCursorIndicator)
     }
 }
 
@@ -59,16 +83,8 @@ final class ProfileStore {
 
     func load() -> StoredConfig {
         guard let data = try? Data(contentsOf: configURL),
-              let decoded = try? JSONDecoder().decode(StoredConfig.self, from: data),
-              !decoded.profiles.isEmpty else {
-            let presets = TapProfile.builtInPresets
-            return StoredConfig(
-                profiles: presets,
-                selectedProfileID: presets[0].id,
-                fallbackProfileID: presets[0].id,
-                autoSwitchByApp: true,
-                enabled: true
-            )
+              let decoded = try? JSONDecoder().decode(StoredConfig.self, from: data) else {
+            return StoredConfig()
         }
         return decoded
     }
@@ -78,18 +94,5 @@ final class ProfileStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(config) else { return }
         try? data.write(to: configURL, options: .atomic)
-    }
-
-    func exportProfileData(_ profile: TapProfile) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(profile)
-    }
-
-    func importProfileData(_ data: Data) throws -> TapProfile {
-        var profile = try JSONDecoder().decode(TapProfile.self, from: data)
-        profile.id = UUID()
-        profile.isBuiltIn = false
-        return profile
     }
 }

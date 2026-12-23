@@ -34,6 +34,7 @@ public enum RejectionReason: String, CaseIterable, Codable, Sendable {
     case debounce = "debounce"
     case dragging = "dragging"
     case postDrag = "post-drag"
+    case pinching = "pinching"
     case unbound = "unbound"
 }
 
@@ -82,6 +83,7 @@ public struct LiveTouchSnapshot: Identifiable, Equatable, Sendable {
     public var isPalmBlocked: Bool
     public var isResting: Bool
     public var isDragging: Bool
+    public var isPinching: Bool
 
     public init(
         id: Int32,
@@ -96,7 +98,8 @@ public struct LiveTouchSnapshot: Identifiable, Equatable, Sendable {
         zone: TouchZone,
         isPalmBlocked: Bool,
         isResting: Bool,
-        isDragging: Bool
+        isDragging: Bool,
+        isPinching: Bool = false
     ) {
         self.id = id
         self.x = x
@@ -111,6 +114,7 @@ public struct LiveTouchSnapshot: Identifiable, Equatable, Sendable {
         self.isPalmBlocked = isPalmBlocked
         self.isResting = isResting
         self.isDragging = isDragging
+        self.isPinching = isPinching
     }
 }
 
@@ -118,11 +122,12 @@ public enum TouchEventKind: Equatable, Sendable {
     case action(GestureTrigger, GestureAction)
     case dragStart
     case dragEnd
+    case pinchZoom
     case rejected(RejectionReason)
 
     public var isAccepted: Bool {
         switch self {
-        case .action, .dragStart, .dragEnd: return true
+        case .action, .dragStart, .dragEnd, .pinchZoom: return true
         case .rejected: return false
         }
     }
@@ -132,6 +137,7 @@ public enum TouchEventKind: Equatable, Sendable {
         case .action(let trigger, _): return trigger.rawValue
         case .dragStart: return "drag-start"
         case .dragEnd: return "drag-end"
+        case .pinchZoom: return "pinch-zoom"
         case .rejected(let reason): return reason.rawValue
         }
     }

@@ -51,19 +51,19 @@ struct CalibrationWizardView: View {
 
                 VStack(spacing: 8) {
                     diffRow(L("param.minY", "Rear Deadzone (minY)"),
-                            before: String(format: "%.2f", state.activeProfile.zones.minY),
+                            before: String(format: "%.2f", state.profile.zones.minY),
                             after: String(format: "%.2f", rec.minY))
                     diffRow(L("param.splitX", "Zone Split (splitX)"),
-                            before: String(format: "%.2f", state.activeProfile.zones.splitX),
+                            before: String(format: "%.2f", state.profile.zones.splitX),
                             after: String(format: "%.2f", rec.splitX))
                     diffRow(L("param.seam", "Center Seam Width"),
-                            before: String(format: "%.2f", state.activeProfile.zones.seamWidth),
+                            before: String(format: "%.2f", state.profile.zones.seamWidth),
                             after: String(format: "%.2f", rec.seamWidth))
                     diffRow(L("param.maxSize", "Max Contact Size"),
-                            before: String(format: "%.2f", state.activeProfile.rejection.maxTouchSize),
+                            before: String(format: "%.2f", state.profile.rejection.maxTouchSize),
                             after: String(format: "%.2f", rec.maxTouchSize))
                     diffRow(L("param.maxMajor", "Max Ellipse Major Axis"),
-                            before: String(format: "%.1f mm", state.activeProfile.rejection.maxMajorAxis),
+                            before: String(format: "%.1f mm", state.profile.rejection.maxMajorAxis),
                             after: String(format: "%.1f mm", rec.maxMajorAxis))
                 }
                 .padding(16)
@@ -74,7 +74,7 @@ struct CalibrationWizardView: View {
                     Button(L("cal.wizard.retry", "Retry")) {
                         state.startCalibration()
                     }
-                    Button(L("cal.wizard.apply", "Apply to Current Profile")) {
+                    Button(L("cal.wizard.apply", "Apply Recommendations")) {
                         state.applyCalibrationRecommendation()
                     }
                     .buttonStyle(.borderedProminent)

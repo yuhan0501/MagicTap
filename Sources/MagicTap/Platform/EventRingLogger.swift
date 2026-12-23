@@ -8,7 +8,7 @@ final class EventRingLogger: @unchecked Sendable {
     private static let flushDelay: TimeInterval = 0.5
 
     private let url: URL
-    private let queue = DispatchQueue(label: "com.yuhan.magictap.eventlog", qos: .utility)
+    private let queue = DispatchQueue(label: "vip.himenu.magictap.eventlog", qos: .utility)
     private let formatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
@@ -68,6 +68,8 @@ final class EventRingLogger: @unchecked Sendable {
             tag = "OK drag-start"
         case .dragEnd:
             tag = "OK drag-end"
+        case .pinchZoom:
+            tag = "OK pinch-zoom"
         case .rejected(let reason):
             tag = "REJECT \(reason.rawValue)"
         }

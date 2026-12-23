@@ -104,20 +104,6 @@ struct DashboardView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L("sidebar.profile", "ACTIVE PROFILE"))
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(.secondary)
-                    Text(state.activeProfile.name)
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                    if let appName = state.autoSwitchedAppName {
-                        Text(String(format: L("sidebar.autoswitched", "Auto: %@"), appName))
-                            .font(.system(size: 10))
-                            .foregroundColor(.accentColor)
-                    }
-                }
-
                 if state.isDragging {
                     Label(
                         state.isDragLocked

@@ -6,6 +6,17 @@ import os
 final class EventSynthesizer {
     /// Custom marker placed on kCGEventSourceUserData so InputInterceptor ignores synthetic events.
     static let syntheticEventTag: Int64 = 0x4D54_4150 // 'MTAP'
+    private static let gestureEventType = CGEventType(rawValue: 29)!
+    private static let fieldGestureHIDType = CGEventField(rawValue: 110)!
+    private static let fieldGestureZoomValue = CGEventField(rawValue: 113)!
+    private static let fieldGesturePhase = CGEventField(rawValue: 132)!
+    private static let hidTypeBeginGesture: Int64 = 61
+    private static let hidTypeEndGesture: Int64 = 62
+    private static let hidTypeZoom: Int64 = 8
+    private static let phaseNone: Int64 = 0
+    private static let phaseBegan: Int64 = 1
+    private static let phaseChanged: Int64 = 2
+    private static let phaseEnded: Int64 = 4
 
     private struct ClickChainState {
         var lastLeftTapTime: Double = 0
@@ -27,7 +38,7 @@ final class EventSynthesizer {
 
     func execute(_ action: GestureAction, at point: CGPoint, doubleTapEnabled: Bool) {
         switch action {
-        case .none, .dragHold, .dragToggle:
+        case .none, .dragHold, .dragToggle, .pinchZoom:
             break
         case .leftClick:
             postClick(button: .left, at: point, count: nextLeftClickCount(at: point, enabled: doubleTapEnabled))
@@ -81,6 +92,33 @@ final class EventSynthesizer {
         tag(up)
         up.setIntegerValueField(.mouseEventClickState, value: 1)
         up.post(tap: .cghidEventTap)
+    }
+
+    func postPinchBegin(at point: CGPoint) {
+        postGestureEvent(hidType: Self.hidTypeBeginGesture, phase: Self.phaseNone, zoomValue: nil, at: point)
+        postGestureEvent(hidType: Self.hidTypeZoom, phase: Self.phaseBegan, zoomValue: 0.0, at: point)
+    }
+
+    func postPinchChange(magnification: Double, at point: CGPoint) {
+        postGestureEvent(hidType: Self.hidTypeZoom, phase: Self.phaseChanged, zoomValue: magnification, at: point)
+    }
+
+    func postPinchEnd(at point: CGPoint) {
+        postGestureEvent(hidType: Self.hidTypeZoom, phase: Self.phaseEnded, zoomValue: 0.0, at: point)
+        postGestureEvent(hidType: Self.hidTypeEndGesture, phase: Self.phaseNone, zoomValue: nil, at: point)
+    }
+
+    private func postGestureEvent(hidType: Int64, phase: Int64, zoomValue: Double?, at point: CGPoint) {
+        guard let event = CGEvent(source: nil) else { return }
+        event.type = Self.gestureEventType
+        event.location = point
+        tag(event)
+        event.setIntegerValueField(Self.fieldGestureHIDType, value: hidType)
+        event.setIntegerValueField(Self.fieldGesturePhase, value: phase)
+        if let zoomValue {
+            event.setDoubleValueField(Self.fieldGestureZoomValue, value: zoomValue)
+        }
+        event.post(tap: .cghidEventTap)
     }
 
     private func postClick(

@@ -68,57 +68,57 @@ struct InteractiveSurfaceView: View {
 
                     sliderRow(
                         title: L("param.minY", "Rear Deadzone (minY)"),
-                        valueText: String(format: "%.2f", state.activeProfile.zones.minY),
+                        valueText: String(format: "%.2f", state.profile.zones.minY),
                         value: Binding(
-                            get: { state.activeProfile.zones.minY },
-                            set: { v in state.updateActiveZones { $0.minY = v } }
+                            get: { state.profile.zones.minY },
+                            set: { v in state.updateZones { $0.minY = v } }
                         ),
                         range: 0.0...0.75
                     )
 
                     sliderRow(
                         title: L("param.splitX", "Zone Split (splitX)"),
-                        valueText: String(format: "%.2f", state.activeProfile.zones.splitX),
+                        valueText: String(format: "%.2f", state.profile.zones.splitX),
                         value: Binding(
-                            get: { state.activeProfile.zones.splitX },
-                            set: { v in state.updateActiveZones { $0.splitX = v } }
+                            get: { state.profile.zones.splitX },
+                            set: { v in state.updateZones { $0.splitX = v } }
                         ),
                         range: 0.30...0.70
                     )
 
                     sliderRow(
                         title: L("param.seam", "Center Seam Width"),
-                        valueText: String(format: "%.2f", state.activeProfile.zones.seamWidth),
+                        valueText: String(format: "%.2f", state.profile.zones.seamWidth),
                         value: Binding(
-                            get: { state.activeProfile.zones.seamWidth },
-                            set: { v in state.updateActiveZones { $0.seamWidth = v } }
+                            get: { state.profile.zones.seamWidth },
+                            set: { v in state.updateZones { $0.seamWidth = v } }
                         ),
                         range: 0.0...0.16
                     )
 
                     sliderRow(
                         title: L("param.edge", "Side Edge Margin"),
-                        valueText: String(format: "%.2f", state.activeProfile.zones.edgeMargin),
+                        valueText: String(format: "%.2f", state.profile.zones.edgeMargin),
                         value: Binding(
-                            get: { state.activeProfile.zones.edgeMargin },
-                            set: { v in state.updateActiveZones { $0.edgeMargin = v } }
+                            get: { state.profile.zones.edgeMargin },
+                            set: { v in state.updateZones { $0.edgeMargin = v } }
                         ),
                         range: 0.0...0.20
                     )
 
                     Toggle(L("param.middleEnable", "Enable Middle Click Zone"), isOn: Binding(
-                        get: { state.activeProfile.zones.middleZoneEnabled },
-                        set: { v in state.updateActiveZones { $0.middleZoneEnabled = v } }
+                        get: { state.profile.zones.middleZoneEnabled },
+                        set: { v in state.updateZones { $0.middleZoneEnabled = v } }
                     ))
                     .controlSize(.small)
 
-                    if state.activeProfile.zones.middleZoneEnabled {
+                    if state.profile.zones.middleZoneEnabled {
                         sliderRow(
                             title: L("param.middleWidth", "Middle Zone Width"),
-                            valueText: String(format: "%.2f", state.activeProfile.zones.middleZoneWidth),
+                            valueText: String(format: "%.2f", state.profile.zones.middleZoneWidth),
                             value: Binding(
-                                get: { state.activeProfile.zones.middleZoneWidth },
-                                set: { v in state.updateActiveZones { $0.middleZoneWidth = v } }
+                                get: { state.profile.zones.middleZoneWidth },
+                                set: { v in state.updateZones { $0.middleZoneWidth = v } }
                             ),
                             range: 0.08...0.34
                         )
@@ -128,64 +128,74 @@ struct InteractiveSurfaceView: View {
 
                     sliderRow(
                         title: L("param.maxTap", "Max Tap Duration"),
-                        valueText: String(format: "%.2f s", state.activeProfile.rejection.maxTapDuration),
+                        valueText: String(format: "%.2f s", state.profile.rejection.maxTapDuration),
                         value: Binding(
-                            get: { state.activeProfile.rejection.maxTapDuration },
-                            set: { v in state.updateActiveRejection { $0.maxTapDuration = v } }
+                            get: { state.profile.rejection.maxTapDuration },
+                            set: { v in state.updateRejection { $0.maxTapDuration = v } }
                         ),
                         range: 0.12...0.45
                     )
 
                     sliderRow(
                         title: L("param.maxSize", "Max Contact Size"),
-                        valueText: state.activeProfile.rejection.isMaxSizeLimited
-                            ? String(format: "%.2f", state.activeProfile.rejection.maxTouchSize)
+                        valueText: state.profile.rejection.isMaxSizeLimited
+                            ? String(format: "%.2f", state.profile.rejection.maxTouchSize)
                             : L("param.unlimited", "Unlimited"),
                         value: Binding(
-                            get: { state.activeProfile.rejection.maxTouchSize },
-                            set: { v in state.updateActiveRejection { $0.maxTouchSize = v } }
+                            get: { state.profile.rejection.maxTouchSize },
+                            set: { v in state.updateRejection { $0.maxTouchSize = v } }
                         ),
                         range: 1.0...5.0
                     )
 
                     sliderRow(
                         title: L("param.maxMajor", "Max Ellipse Major Axis"),
-                        valueText: state.activeProfile.rejection.isMaxMajorLimited
-                            ? String(format: "%.1f mm", state.activeProfile.rejection.maxMajorAxis)
+                        valueText: state.profile.rejection.isMaxMajorLimited
+                            ? String(format: "%.1f mm", state.profile.rejection.maxMajorAxis)
                             : L("param.unlimited", "Unlimited"),
                         value: Binding(
-                            get: { state.activeProfile.rejection.maxMajorAxis },
-                            set: { v in state.updateActiveRejection { $0.maxMajorAxis = v } }
+                            get: { state.profile.rejection.maxMajorAxis },
+                            set: { v in state.updateRejection { $0.maxMajorAxis = v } }
                         ),
                         range: 10.0...35.0
                     )
 
                     sliderRow(
                         title: L("param.maxCursor", "Max Cursor Travel"),
-                        valueText: String(format: "%.0f px", state.activeProfile.rejection.maxCursorMove),
+                        valueText: String(format: "%.0f px", state.profile.rejection.maxCursorMove),
                         value: Binding(
-                            get: { state.activeProfile.rejection.maxCursorMove },
-                            set: { v in state.updateActiveRejection { $0.maxCursorMove = v } }
+                            get: { state.profile.rejection.maxCursorMove },
+                            set: { v in state.updateRejection { $0.maxCursorMove = v } }
                         ),
                         range: 3.0...30.0
                     )
 
                     Toggle(L("param.simul", "Block simultaneous landing (<60ms)"), isOn: Binding(
-                        get: { state.activeProfile.rejection.blockSimultaneousLanding },
-                        set: { v in state.updateActiveRejection { $0.blockSimultaneousLanding = v } }
+                        get: { state.profile.rejection.blockSimultaneousLanding },
+                        set: { v in state.updateRejection { $0.blockSimultaneousLanding = v } }
                     ))
                     .controlSize(.small)
 
                     Toggle(L("param.scroll", "Block scroll & 150ms cooldown"), isOn: Binding(
-                        get: { state.activeProfile.rejection.blockScrollCooldown },
-                        set: { v in state.updateActiveRejection { $0.blockScrollCooldown = v } }
+                        get: { state.profile.rejection.blockScrollCooldown },
+                        set: { v in state.updateRejection { $0.blockScrollCooldown = v } }
                     ))
                     .controlSize(.small)
+
+                    sliderRow(
+                        title: L("param.pinchSensitivity", "Pinch Zoom Sensitivity"),
+                        valueText: String(format: "%.1fx", state.profile.rejection.pinchSensitivity),
+                        value: Binding(
+                            get: { state.profile.rejection.pinchSensitivity },
+                            set: { v in state.updateRejection { $0.pinchSensitivity = v } }
+                        ),
+                        range: 0.4...2.5
+                    )
 
                     HStack {
                         Spacer()
                         Button(L("surface.reset", "Reset Defaults")) {
-                            state.resetActiveProfileToDefaultGeometry()
+                            state.resetDefaultGeometry()
                         }
                     }
                     .padding(.top, 4)
@@ -218,11 +228,12 @@ struct InteractiveSurfaceView: View {
     private var legendRow: some View {
         HStack(spacing: 12) {
             legendDot(.blue, L("zone.left", "Left"))
-            if state.activeProfile.zones.middleZoneEnabled {
+            if state.profile.zones.middleZoneEnabled {
                 legendDot(.teal, L("zone.middle", "Middle"))
             }
             legendDot(.green, L("zone.right", "Right"))
             legendDot(.purple, L("legend.drag", "Drag"))
+            legendDot(.cyan, L("legend.pinch", "Pinch"))
             legendDot(.orange, L("legend.rest", "Resting"))
             legendDot(.red, L("legend.blocked", "Blocked"))
         }
@@ -256,7 +267,7 @@ struct InteractiveSurfaceView: View {
     }
 
     private func handleDrag(location: CGPoint, rect: CGRect) {
-        let zones = state.activeProfile.zones
+        let zones = state.profile.zones
         let nx = Double((location.x - rect.minX) / rect.width)
         let ny = Double(1.0 - (location.y - rect.minY) / rect.height) // Canvas y=0 is top
 
@@ -276,21 +287,21 @@ struct InteractiveSurfaceView: View {
 
         switch activeHandle {
         case .rearMinY:
-            state.updateActiveZones { $0.minY = min(0.75, max(0.0, ny)) }
+            state.updateZones { $0.minY = min(0.75, max(0.0, ny)) }
         case .splitX:
-            state.updateActiveZones { $0.splitX = min(0.70, max(0.30, nx)) }
+            state.updateZones { $0.splitX = min(0.70, max(0.30, nx)) }
         case .leftEdge:
-            state.updateActiveZones { $0.edgeMargin = min(0.20, max(0.0, nx)) }
+            state.updateZones { $0.edgeMargin = min(0.20, max(0.0, nx)) }
         case .rightEdge:
-            state.updateActiveZones { $0.edgeMargin = min(0.20, max(0.0, 1.0 - nx)) }
+            state.updateZones { $0.edgeMargin = min(0.20, max(0.0, 1.0 - nx)) }
         case nil:
             break
         }
     }
 
     private func drawSurface(ctx: inout GraphicsContext, size: CGSize, rect: CGRect) {
-        let zones = state.activeProfile.zones
-        let hasRight = !state.activeProfile.action(for: .rightTap).isNone
+        let zones = state.profile.zones
+        let hasRight = !state.profile.action(for: .rightTap).isNone
 
         // Top / bottom orientation captions
         let frontLabel = Text(L("surface.front", "Front / Fingertips ↑"))
@@ -451,6 +462,7 @@ struct InteractiveSurfaceView: View {
 
             let color: Color
             if touch.isDragging { color = .purple }
+            else if touch.isPinching { color = .cyan }
             else if !touch.zone.isActive || touch.isPalmBlocked { color = .red }
             else if touch.isResting { color = .orange }
             else if touch.zone == .middle { color = .teal }
@@ -465,7 +477,7 @@ struct InteractiveSurfaceView: View {
                 layer.stroke(ell, with: .color(color), lineWidth: 1.8)
             }
 
-            let tag = touch.isDragging ? " [DRAG]" : ""
+            let tag = touch.isDragging ? " [DRAG]" : (touch.isPinching ? " [PINCH]" : "")
             let readout = String(format: "y=%.2f s=%.1f m=%.1f%@", touch.y, touch.size, touch.majorAxis, tag)
             let label = Text(readout).font(.system(size: 9.5, design: .monospaced))
             let lx = min(size.width - 70, max(70, cx + 10))

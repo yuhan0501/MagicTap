@@ -42,6 +42,25 @@ public struct RejectionConfig: Codable, Equatable, Sendable {
     public var doubleTapWindow: Double
     public var dragStartCursorThreshold: Double
     public var dragFlickerGrace: Double
+    public var pinchSensitivity: Double
+
+    enum CodingKeys: String, CodingKey {
+        case maxTapDuration
+        case minTapDuration
+        case maxSurfaceMove
+        case scrollTriggerMove
+        case scrollCooldown
+        case maxTouchSize
+        case minTouchSize
+        case maxMajorAxis
+        case maxCursorMove
+        case blockSimultaneousLanding
+        case blockScrollCooldown
+        case doubleTapWindow
+        case dragStartCursorThreshold
+        case dragFlickerGrace
+        case pinchSensitivity
+    }
 
     public init(
         maxTapDuration: Double = 0.25,
@@ -57,7 +76,8 @@ public struct RejectionConfig: Codable, Equatable, Sendable {
         blockScrollCooldown: Bool = true,
         doubleTapWindow: Double = 0.32,
         dragStartCursorThreshold: Double = 4.0,
-        dragFlickerGrace: Double = 0.07
+        dragFlickerGrace: Double = 0.07,
+        pinchSensitivity: Double = 1.0
     ) {
         self.maxTapDuration = maxTapDuration
         self.minTapDuration = minTapDuration
@@ -73,6 +93,27 @@ public struct RejectionConfig: Codable, Equatable, Sendable {
         self.doubleTapWindow = doubleTapWindow
         self.dragStartCursorThreshold = dragStartCursorThreshold
         self.dragFlickerGrace = dragFlickerGrace
+        self.pinchSensitivity = pinchSensitivity
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RejectionConfig.default
+        self.maxTapDuration = try c.decodeIfPresent(Double.self, forKey: .maxTapDuration) ?? d.maxTapDuration
+        self.minTapDuration = try c.decodeIfPresent(Double.self, forKey: .minTapDuration) ?? d.minTapDuration
+        self.maxSurfaceMove = try c.decodeIfPresent(Double.self, forKey: .maxSurfaceMove) ?? d.maxSurfaceMove
+        self.scrollTriggerMove = try c.decodeIfPresent(Double.self, forKey: .scrollTriggerMove) ?? d.scrollTriggerMove
+        self.scrollCooldown = try c.decodeIfPresent(Double.self, forKey: .scrollCooldown) ?? d.scrollCooldown
+        self.maxTouchSize = try c.decodeIfPresent(Double.self, forKey: .maxTouchSize) ?? d.maxTouchSize
+        self.minTouchSize = try c.decodeIfPresent(Double.self, forKey: .minTouchSize) ?? d.minTouchSize
+        self.maxMajorAxis = try c.decodeIfPresent(Double.self, forKey: .maxMajorAxis) ?? d.maxMajorAxis
+        self.maxCursorMove = try c.decodeIfPresent(Double.self, forKey: .maxCursorMove) ?? d.maxCursorMove
+        self.blockSimultaneousLanding = try c.decodeIfPresent(Bool.self, forKey: .blockSimultaneousLanding) ?? d.blockSimultaneousLanding
+        self.blockScrollCooldown = try c.decodeIfPresent(Bool.self, forKey: .blockScrollCooldown) ?? d.blockScrollCooldown
+        self.doubleTapWindow = try c.decodeIfPresent(Double.self, forKey: .doubleTapWindow) ?? d.doubleTapWindow
+        self.dragStartCursorThreshold = try c.decodeIfPresent(Double.self, forKey: .dragStartCursorThreshold) ?? d.dragStartCursorThreshold
+        self.dragFlickerGrace = try c.decodeIfPresent(Double.self, forKey: .dragFlickerGrace) ?? d.dragFlickerGrace
+        self.pinchSensitivity = try c.decodeIfPresent(Double.self, forKey: .pinchSensitivity) ?? d.pinchSensitivity
     }
 
     public static let `default` = RejectionConfig()
@@ -88,6 +129,7 @@ public enum GestureTrigger: String, CaseIterable, Codable, Identifiable, Sendabl
     case leftTapHoldDrag
     case twoFingerTap
     case threeFingerTap
+    case twoFingerPinch
 
     public var id: String { rawValue }
 }
@@ -129,6 +171,7 @@ public enum GestureAction: Codable, Equatable, Hashable, Sendable {
     case doubleClick
     case dragHold
     case dragToggle
+    case pinchZoom
     case shortcut(ShortcutBinding)
 
     public var isNone: Bool {
@@ -145,36 +188,42 @@ public enum GestureAction: Codable, Equatable, Hashable, Sendable {
         case .doubleClick: return "Double Click"
         case .dragHold: return "Drag Hold"
         case .dragToggle: return "Toggle Drag"
+        case .pinchZoom: return "Pinch to Zoom"
         case .shortcut(let s): return s.display
         }
     }
 }
 
-public struct TapProfile: Identifiable, Codable, Equatable, Sendable {
-    public var id: UUID
-    public var name: String
-    public var isBuiltIn: Bool
-    public var appBundleIDs: [String]
+public struct TapProfile: Codable, Equatable, Sendable {
     public var zones: ZoneGeometry
     public var rejection: RejectionConfig
     public var bindings: [GestureTrigger: GestureAction]
 
+    enum CodingKeys: String, CodingKey {
+        case zones
+        case rejection
+        case bindings
+    }
+
     public init(
-        id: UUID = UUID(),
-        name: String,
-        isBuiltIn: Bool = false,
-        appBundleIDs: [String] = [],
         zones: ZoneGeometry = .default,
         rejection: RejectionConfig = .default,
         bindings: [GestureTrigger: GestureAction] = Self.defaultBindings
     ) {
-        self.id = id
-        self.name = name
-        self.isBuiltIn = isBuiltIn
-        self.appBundleIDs = appBundleIDs
         self.zones = zones
         self.rejection = rejection
         self.bindings = bindings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.zones = try c.decodeIfPresent(ZoneGeometry.self, forKey: .zones) ?? .default
+        self.rejection = try c.decodeIfPresent(RejectionConfig.self, forKey: .rejection) ?? .default
+        var decodedBindings = try c.decodeIfPresent([GestureTrigger: GestureAction].self, forKey: .bindings) ?? Self.defaultBindings
+        if !decodedBindings.keys.contains(.twoFingerPinch) {
+            decodedBindings[.twoFingerPinch] = .pinchZoom
+        }
+        self.bindings = decodedBindings
     }
 
     public func action(for trigger: GestureTrigger) -> GestureAction {
@@ -187,81 +236,9 @@ public struct TapProfile: Identifiable, Codable, Equatable, Sendable {
         .middleTap: .none,
         .leftTapHoldDrag: .dragHold,
         .twoFingerTap: .dragToggle,
-        .threeFingerTap: .none
+        .threeFingerTap: .none,
+        .twoFingerPinch: .pinchZoom
     ]
 
-    public static let rightHandedDefaultID = UUID(uuidString: "10000000-0000-0000-0000-000000000001")!
-    public static let leftHandedMirrorID   = UUID(uuidString: "10000000-0000-0000-0000-000000000002")!
-    public static let threeZoneBrowserID   = UUID(uuidString: "10000000-0000-0000-0000-000000000003")!
-    public static let strictPalmGuardID    = UUID(uuidString: "10000000-0000-0000-0000-000000000004")!
-
-    public static var builtInPresets: [TapProfile] {
-        [
-            TapProfile(
-                id: rightHandedDefaultID,
-                name: "Right-Handed Default",
-                isBuiltIn: true,
-                zones: ZoneGeometry(minY: 0.38, edgeMargin: 0.06, splitX: 0.55, seamWidth: 0.06),
-                rejection: .default,
-                bindings: defaultBindings
-            ),
-            TapProfile(
-                id: leftHandedMirrorID,
-                name: "Left-Handed Mirror",
-                isBuiltIn: true,
-                zones: ZoneGeometry(minY: 0.38, edgeMargin: 0.06, splitX: 0.45, seamWidth: 0.06),
-                rejection: .default,
-                bindings: [
-                    .leftTap: .rightClick,
-                    .rightTap: .leftClick,
-                    .middleTap: .none,
-                    .leftTapHoldDrag: .dragHold,
-                    .twoFingerTap: .dragToggle,
-                    .threeFingerTap: .none
-                ]
-            ),
-            TapProfile(
-                id: threeZoneBrowserID,
-                name: "Three-Zone Browser",
-                isBuiltIn: true,
-                zones: ZoneGeometry(
-                    minY: 0.38,
-                    edgeMargin: 0.06,
-                    splitX: 0.55,
-                    seamWidth: 0.04,
-                    middleZoneEnabled: true,
-                    middleZoneWidth: 0.18
-                ),
-                rejection: .default,
-                bindings: [
-                    .leftTap: .leftClick,
-                    .rightTap: .rightClick,
-                    .middleTap: .middleClick,
-                    .leftTapHoldDrag: .dragHold,
-                    .twoFingerTap: .shortcut(ShortcutBinding(keyCode: 13, modifiers: ShortcutBinding.flagCommand, display: "⌘W")),
-                    .threeFingerTap: .none
-                ]
-            ),
-            TapProfile(
-                id: strictPalmGuardID,
-                name: "Strict Palm Guard",
-                isBuiltIn: true,
-                zones: ZoneGeometry(minY: 0.48, edgeMargin: 0.09, splitX: 0.55, seamWidth: 0.06),
-                rejection: RejectionConfig(
-                    maxTapDuration: 0.22,
-                    minTapDuration: 0.020,
-                    maxSurfaceMove: 0.04,
-                    scrollTriggerMove: 0.05,
-                    scrollCooldown: 0.18,
-                    maxTouchSize: 2.0,
-                    minTouchSize: 0.30,
-                    maxMajorAxis: 15.5,
-                    maxCursorMove: 7.0,
-                    blockSimultaneousLanding: true,
-                    blockScrollCooldown: true
-                ),
-                bindings: defaultBindings
-            )
-        ]
-    }
+    public static let `default` = TapProfile()
 }

@@ -21,6 +21,7 @@ final class ClosableWindow: NSWindow {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let appState = AppState()
     private let dragOverlay = DragCursorOverlay()
+    private let updateChecker = UpdateChecker()
     private var controller: MultitouchController!
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
@@ -30,12 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var miHeader: NSMenuItem!
     private var miAccess: NSMenuItem!
     private var miEnabled: NSMenuItem!
-    private var miProfiles: NSMenuItem!
     private var miLogin: NSMenuItem!
     private var isMenuOpen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = MultitouchController(initialProfile: appState.activeProfile, enabled: appState.enabled)
+        controller = MultitouchController(initialProfile: appState.profile, enabled: appState.enabled)
         appState.controller = controller
         appState.onStatusChange = { [weak self] in
             self?.syncDragOverlay()
@@ -71,18 +71,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusIconOnly()
         rebuildMenuItems()
 
-        // Observe frontmost app changes for automatic per-app profile switching.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
+        // Open dashboard when a second launch forwards a reopen signal.
+        DistributedNotificationCenter.default().addObserver(
+            forName: MagicTapEntry.reopenNotificationName,
             object: nil,
             queue: .main
-        ) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        ) { [weak self] _ in
             Task { @MainActor in
-                self?.appState.handleFrontmostAppChange(
-                    bundleID: app?.bundleIdentifier,
-                    appName: app?.localizedName
-                )
+                self?.openDashboard()
             }
         }
 
@@ -145,13 +141,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         miEnabled = menu.addItem(withTitle: L("menu.enabled.on", "Tap to Click: On"), action: #selector(toggleEnabled), keyEquivalent: "")
         menu.addItem(.separator())
 
-        miProfiles = menu.addItem(withTitle: L("menu.profiles", "Active Profile"), action: nil, keyEquivalent: "")
         menu.addItem(withTitle: L("menu.dashboard", "Open Dashboard…"), action: #selector(openDashboard), keyEquivalent: ",")
         menu.addItem(.separator())
 
         miLogin = menu.addItem(withTitle: L("menu.login", "Launch at Login"), action: #selector(toggleLogin), keyEquivalent: "")
         menu.addItem(.separator())
 
+        menu.addItem(withTitle: L("menu.checkUpdates", "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
         menu.addItem(withTitle: L("menu.about", "About MagicTap"), action: #selector(openAbout), keyEquivalent: "")
         menu.addItem(withTitle: L("menu.quit", "Quit MagicTap"), action: #selector(quitApp), keyEquivalent: "q")
 
@@ -166,23 +162,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let enabled = appState.enabled
         let dragging = appState.isDragging
 
-        let symbolName: String
+        let iconState: StatusBarIconState
         if !trusted {
-            symbolName = "exclamationmark.triangle"
+            iconState = .needsPermission
         } else if dragging {
-            symbolName = "hand.point.up.left.fill"
-        } else if enabled {
-            symbolName = "cursorarrow.click.2"
+            iconState = .dragging(locked: appState.isDragLocked)
+        } else if !enabled {
+            iconState = .disabled
+        } else if appState.connectedMice > 0 {
+            iconState = .active
         } else {
-            symbolName = "cursorarrow.slash"
+            iconState = .disconnected
         }
 
-        if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MagicTap") {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 15.3, weight: .medium, scale: .large)
-            let img = base.withSymbolConfiguration(cfg) ?? base
-            img.isTemplate = true
-            statusItem.button?.image = img
-        }
+        statusItem.button?.image = StatusBarIcon.image(for: iconState)
+        statusItem.button?.imageScaling = .scaleNone
         statusItem.button?.appearsDisabled = trusted && !enabled
         statusItem.button?.toolTip = trusted
             ? (enabled ? L("tooltip.on", "MagicTap: on") : L("tooltip.off", "MagicTap: off"))
@@ -209,31 +203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         miEnabled.state = enabled ? .on : .off
         miEnabled.title = enabled ? L("menu.enabled.on", "Tap to Click: On") : L("menu.enabled.off", "Tap to Click: Off")
         miLogin.state = appState.launchAtLoginEnabled ? .on : .off
-
-        // Rebuild profiles submenu only before menu opens, never mid-tracking.
-        let sub = NSMenu()
-        for profile in appState.profiles {
-            let label: String
-            if profile.id == appState.selectedProfileID, let appName = appState.autoSwitchedAppName {
-                label = "\(profile.name) (\(appName))"
-            } else {
-                label = profile.name
-            }
-            let item = sub.addItem(withTitle: label, action: #selector(selectProfileFromMenu(_:)), keyEquivalent: "")
-            item.representedObject = profile.id
-            item.state = (profile.id == appState.selectedProfileID) ? .on : .off
-            item.target = self
-        }
-        miProfiles.submenu = sub
     }
 
     @objc private func toggleEnabled() {
         appState.toggleEnabled()
-    }
-
-    @objc private func selectProfileFromMenu(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? UUID else { return }
-        appState.selectProfile(id)
     }
 
     @objc private func toggleLogin() {
@@ -316,6 +289,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         win.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func checkForUpdates() {
+        updateChecker.checkForUpdates()
+    }
+
     @objc private func openAbout() {
         NSApp.activate(ignoringOtherApps: true)
         if let existing = aboutWindow {
@@ -323,9 +300,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let host = NSHostingController(rootView: AboutView())
+        let host = NSHostingController(rootView: AboutView(onCheckForUpdates: { [weak self] in
+            self?.checkForUpdates()
+        }))
         let win = ClosableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 440),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false

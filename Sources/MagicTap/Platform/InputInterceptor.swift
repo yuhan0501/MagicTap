@@ -7,6 +7,8 @@ final class InputInterceptor {
         var tapStarted = false
         var isTapActive = false
         var isDragging = false
+        var isPinching = false
+        var pinchSuppressUntil: Double = 0
         var physicalLeftDown = false
         var physicalRightDown = false
         var latestCursor: CGPoint?
@@ -44,11 +46,21 @@ final class InputInterceptor {
         state.withLock { $0.isDragging = dragging }
     }
 
+    func setPinching(_ pinching: Bool, cooldown: Double = 0.20) {
+        let suppressUntil = pinching ? 0 : (cooldown > 0 ? MonotonicClock.now() + cooldown : 0)
+        state.withLock { s in
+            s.isPinching = pinching
+            s.pinchSuppressUntil = suppressUntil
+        }
+    }
+
     func resetPhysicalButtons() {
         state.withLock { s in
             s.physicalLeftDown = false
             s.physicalRightDown = false
             s.isDragging = false
+            s.isPinching = false
+            s.pinchSuppressUntil = 0
         }
     }
 
@@ -75,7 +87,7 @@ final class InputInterceptor {
         let thread = Thread { [weak self] in
             self?.runEventTapLoop()
         }
-        thread.name = "com.yuhan.magictap.eventtap"
+        thread.name = "vip.himenu.magictap.eventtap"
         thread.qualityOfService = .userInteractive
         tapThread = thread
         thread.start()
@@ -101,6 +113,8 @@ final class InputInterceptor {
             s.tapStarted = false
             s.isTapActive = false
             s.isDragging = false
+            s.isPinching = false
+            s.pinchSuppressUntil = 0
             s.physicalLeftDown = false
             s.physicalRightDown = false
         }
@@ -115,7 +129,8 @@ final class InputInterceptor {
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.leftMouseUp.rawValue) |
             (1 << CGEventType.rightMouseDown.rawValue) |
-            (1 << CGEventType.rightMouseUp.rawValue)
+            (1 << CGEventType.rightMouseUp.rawValue) |
+            (CGEventMask(1) << 29)
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -162,6 +177,8 @@ final class InputInterceptor {
                 s.physicalLeftDown = false
                 s.physicalRightDown = false
                 s.isDragging = false
+                s.isPinching = false
+                s.pinchSuppressUntil = 0
                 guard type == .tapDisabledByTimeout else { return false }
                 s.recentTimeoutTimes.removeAll { (now - $0) > 10.0 }
                 s.recentTimeoutTimes.append(now)
@@ -234,14 +251,28 @@ final class InputInterceptor {
             return Unmanaged.passUnretained(event)
         }
 
-        let dragging = state.withLock { $0.isDragging }
-        guard dragging else {
+        let (dragging, pinching, suppressUntil) = state.withLock { ($0.isDragging, $0.isPinching, $0.pinchSuppressUntil) }
+        if type.rawValue == 29 {
+            if event.getIntegerValueField(.eventSourceUserData) == EventSynthesizer.syntheticEventTag {
+                return Unmanaged.passUnretained(event)
+            }
+            if pinching || MonotonicClock.now() < suppressUntil {
+                // Suppress native two-finger swipe gestures during pinch and post-pinch settle window.
+                return nil
+            }
             return Unmanaged.passUnretained(event)
         }
 
         if type == .scrollWheel {
-            // Suppress accidental inertial glass scroll while dragging.
-            return nil
+            if dragging || pinching || MonotonicClock.now() < suppressUntil {
+                // Suppress accidental inertial glass scroll while dragging or pinching.
+                return nil
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        guard dragging else {
+            return Unmanaged.passUnretained(event)
         }
 
         if type == .mouseMoved {
