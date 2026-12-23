@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MagicTap for Apple Magic Mouse: Tap-to-click, palm rejection, and pinch zoom</title>
+  <meta name="description" content="Free, MIT open-source, Apple-notarized macOS utility adding zero-delay tap-to-click, smart palm rejection, dual drag modes, smooth pinch zoom, and live touch calibration to Apple Magic Mouse.">
+  <link rel="canonical" href="https://yuhan0501.github.io/MagicTap/">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <meta property="og:title" content="MagicTap: Tap, pinch, and drag on Apple Magic Mouse">
+  <meta property="og:description" content="Zero-delay capacitive clicks, palm rejection, dual drag modes, and native pinch zoom for macOS. Free, open source, and Apple notarized.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://yuhan0501.github.io/MagicTap/">
+  <meta property="og:image" content="https://yuhan0501.github.io/MagicTap/assets/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="MagicTap for Apple Magic Mouse">
+  <meta name="twitter:description" content="Zero-delay tap-to-click, palm rejection, dual drag modes, and smooth pinch zoom for macOS. Free and MIT open source.">
+  <meta name="twitter:image" content="https://yuhan0501.github.io/MagicTap/assets/og-card.png">
+  <meta name="theme-color" content="#f7f8fa">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "MagicTap",
+    "operatingSystem": "macOS 13.0+",
+    "applicationCategory": "UtilitiesApplication",
+    "description": "Free, MIT open-source, Apple-notarized utility that adds precision zone tap-to-click, smart palm rejection, dual drag modes, smooth pinch-to-zoom, and live calibration to Apple Magic Mouse.",
+    "url": "https://yuhan0501.github.io/MagicTap/",
+    "downloadUrl": "https://github.com/yuhan0501/MagicTap/releases/download/v1.0.0/MagicTap-1.0.0-universal.dmg",
+    "softwareVersion": "1.0.0",
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Person",
+      "name": "yuhan0501",
+      "url": "https://github.com/yuhan0501"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="MagicTap home">
+        <img src="assets/logo.png" width="28" height="28" alt="" class="brand-icon">
+        <span class="brand-name">MagicTap</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#surface" data-i18n="navSurface">Touch surface</a>
+        <a href="#gestures" data-i18n="navGestures">Gestures</a>
+        <a href="#architecture" data-i18n="navSpecs">Engineering</a>
+        <a href="#install" data-i18n="navInstall">Install</a>
+        <a href="https://github.com/yuhan0501/MagicTap" target="_blank" rel="noopener noreferrer" data-i18n="navGitHub">GitHub</a>
+      </nav>
+      <div class="lang-toggle" role="tablist" aria-label="Language">
+        <button type="button" class="lang-btn is-active" data-lang="en" role="tab" aria-selected="true">EN</button>
+        <button type="button" class="lang-btn" data-lang="zh" role="tab" aria-selected="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-copy">
+        <h1 data-i18n="heroTitle">Tap, pinch, and drag on Magic Mouse.</h1>
+        <p class="hero-subtitle" data-i18n="heroSubtitle">Zero-delay capacitive clicks, palm rejection, and native pinch zoom for macOS. Free, open source, and Apple notarized.</p>
+        <a class="btn-primary" href="https://github.com/yuhan0501/MagicTap/releases/download/v1.0.0/MagicTap-1.0.0-universal.dmg" data-i18n="heroCta">Download v1.0.0 Universal DMG</a>
+      </div>
+      <div class="hero-stage">
+        <video class="hero-video" src="assets/hero.mp4" poster="assets/og-card.png" autoplay muted loop playsinline preload="metadata" aria-label="MagicTap demonstration video"></video>
+      </div>
+    </section>
+
+    <!-- Interactive Touch Surface Workbench -->
+    <section class="band-dark" id="surface">
+      <div class="container">
+        <div class="section-intro">
+          <h2 data-i18n="surfaceTitle">Tune every millimeter of glass</h2>
+          <p data-i18n="surfaceLead">Drag the palm deadzone or left and right split directly on the surface below, or tap anywhere on the glass to see how MagicTap classifies each touch in real time.</p>
+        </div>
+
+        <div class="workbench">
+          <div class="canvas-panel">
+            <svg id="mouse-svg" class="mouse-svg" viewBox="0 0 320 520" role="img" aria-label="Interactive Magic Mouse touch surface">
+              <defs>
+                <linearGradient id="shellGrad" x1="0" y1="0" x2="320" y2="520" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#283041"/>
+                  <stop offset="50%" stop-color="#1c2230"/>
+                  <stop offset="100%" stop-color="#151923"/>
+                </linearGradient>
+                <radialGradient id="heatLeft" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.52"/>
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="heatRight" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.48"/>
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="heatMiddle" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.46"/>
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="heatPalm" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.55"/>
+                  <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+                </radialGradient>
+                <clipPath id="shellClip">
+                  <rect x="44" y="20" width="232" height="480" rx="116"/>
+                </clipPath>
+              </defs>
+
+              <!-- Outer mouse body -->
+              <rect x="44" y="20" width="232" height="480" rx="116" fill="url(#shellGrad)" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
+
+              <g id="surface-hit" clip-path="url(#shellClip)" style="cursor: crosshair;">
+                <!-- Active zones -->
+                <rect id="zone-left" x="44" y="20" width="116" height="310" fill="rgba(56,189,248,0.12)"/>
+                <rect id="zone-middle" x="142" y="20" width="36" height="310" fill="rgba(245,158,11,0.18)" opacity="0"/>
+                <rect id="zone-right" x="160" y="20" width="116" height="310" fill="rgba(16,185,129,0.10)"/>
+                <!-- Side margins -->
+                <rect id="margin-left" x="44" y="20" width="16" height="480" fill="rgba(245,158,11,0.14)"/>
+                <rect id="margin-right" x="260" y="20" width="16" height="480" fill="rgba(245,158,11,0.14)"/>
+                <!-- Rear palm deadzone -->
+                <rect id="zone-palm" x="44" y="330" width="232" height="170" fill="rgba(244,63,94,0.22)"/>
+
+                <!-- Heatmap layer -->
+                <g id="heatmap-layer" opacity="0.95">
+                  <ellipse id="hm-left" cx="106" cy="148" rx="48" ry="64" fill="url(#heatLeft)"/>
+                  <ellipse id="hm-right" cx="212" cy="160" rx="44" ry="56" fill="url(#heatRight)"/>
+                  <ellipse id="hm-mid" cx="160" cy="136" rx="28" ry="44" fill="url(#heatMiddle)" opacity="0"/>
+                  <ellipse id="hm-palm" cx="162" cy="396" rx="82" ry="42" fill="url(#heatPalm)"/>
+                </g>
+
+                <!-- Zone text labels inside SVG -->
+                <text id="lbl-left" x="102" y="246" fill="#7dd3fc" font-size="13" font-weight="600" text-anchor="middle">Left</text>
+                <text id="lbl-middle" x="160" y="218" fill="#fcd34d" font-size="13" font-weight="600" text-anchor="middle" opacity="0">Mid</text>
+                <text id="lbl-right" x="218" y="246" fill="#6ee7b7" font-size="13" font-weight="600" text-anchor="middle">Right</text>
+                <text id="lbl-palm" x="160" y="452" fill="#fda4af" font-size="13" font-weight="600" text-anchor="middle">Palm deadzone</text>
+
+                <!-- Resting finger cue -->
+                <ellipse cx="222" cy="212" rx="13" ry="19" fill="rgba(148,163,184,0.34)" stroke="rgba(226,232,240,0.45)" stroke-width="1"/>
+
+                <!-- Dynamic tap ripple group -->
+                <g id="ripple-layer"></g>
+
+                <!-- Draggable splitX divider -->
+                <g id="handle-split" class="svg-handle" style="cursor: ew-resize;">
+                  <line id="line-split" x1="160" y1="20" x2="160" y2="330" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 5"/>
+                  <line id="hit-split" x1="160" y1="20" x2="160" y2="330" stroke="transparent" stroke-width="24"/>
+                  <rect id="knob-split" x="150" y="76" width="20" height="32" rx="10" fill="#0066ff" stroke="#ffffff" stroke-width="1.5"/>
+                </g>
+
+                <!-- Draggable minY palm deadzone line -->
+                <g id="handle-miny" class="svg-handle" style="cursor: ns-resize;">
+                  <line id="line-miny" x1="44" y1="330" x2="276" y2="330" stroke="#f43f5e" stroke-width="2.5" stroke-dasharray="7 4"/>
+                  <line id="hit-miny" x1="44" y1="330" x2="276" y2="330" stroke="transparent" stroke-width="24"/>
+                  <rect id="knob-miny" x="140" y="320" width="40" height="20" rx="10" fill="#f43f5e" stroke="#ffffff" stroke-width="1.5"/>
+                </g>
+              </g>
+
+              <!-- Subtle top glass rim -->
+              <rect x="48" y="24" width="224" height="472" rx="112" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+            </svg>
+          </div>
+
+          <div class="controls-panel">
+            <div class="control-block">
+              <div class="control-label" data-i18n="presetLabel">Built-in profile preset</div>
+              <div class="segmented segmented-dark" role="tablist" aria-label="Profile presets">
+                <button type="button" class="seg-btn is-active" data-preset="default" role="tab" aria-selected="true" data-i18n="presetDefault">Right-handed</button>
+                <button type="button" class="seg-btn" data-preset="left" role="tab" aria-selected="false" data-i18n="presetLeft">Left-handed</button>
+                <button type="button" class="seg-btn" data-preset="three" role="tab" aria-selected="false" data-i18n="presetThree">Three-zone</button>
+                <button type="button" class="seg-btn" data-preset="strict" role="tab" aria-selected="false" data-i18n="presetStrict">Strict palm</button>
+              </div>
+            </div>
+
+            <div class="control-block control-row">
+              <div>
+                <div class="control-label" data-i18n="heatmapLabel">Touch heatmap overlay</div>
+                <p class="control-desc" data-i18n="heatmapDesc">Visualize accepted fingertip zones against rear palm brushes.</p>
+              </div>
+              <label class="switch" aria-label="Toggle touch heatmap">
+                <input type="checkbox" id="toggle-heatmap" checked>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="control-block">
+              <div class="slider-header">
+                <label class="control-label" for="pinch-slider" data-i18n="pinchSliderLabel">Pinch zoom sensitivity</label>
+                <span class="tabular" id="pinch-value">1.2x</span>
+              </div>
+              <input type="range" id="pinch-slider" class="range-input" min="0.4" max="2.5" step="0.1" value="1.2">
+            </div>
+
+            <div class="control-block readout-block">
+              <div class="readout-line">
+                <span class="readout-key" data-i18n="readoutEvent">Last touch event</span>
+                <span class="readout-val" id="readout-status" data-i18n="readoutHint">Tap the glass above</span>
+              </div>
+              <div class="readout-metrics tabular">
+                <div><span class="metric-key">minY</span> <span id="metric-miny">0.35</span></div>
+                <div><span class="metric-key">splitX</span> <span id="metric-splitx">0.50</span></div>
+                <div><span class="metric-key" data-i18n="metricLastY">y</span> <span id="metric-y">0.72</span></div>
+                <div><span class="metric-key" data-i18n="metricSize">size</span> <span id="metric-size">1.48</span></div>
+              </div>
+            </div>
+
+            <p class="panel-footnote" data-i18n="calibNote">Includes a 30-second calibration wizard: 5 left taps, 5 right taps, and 4 palm brushes with clicks muted while you calibrate.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual Drag Modes & Pinch Zoom -->
+    <section class="band-light" id="gestures">
+      <div class="container">
+        <div class="section-intro">
+          <h2 data-i18n="gesturesTitle">Drag without pressing down</h2>
+          <p data-i18n="gesturesLead">Switch between locking drag, hold-to-drag, and native cursor-centered pinch zoom per profile, with automatic switching by frontmost app Bundle ID.</p>
+        </div>
+
+        <div class="mode-switcher-wrap">
+          <div class="segmented segmented-light" role="tablist" aria-label="Gesture modes">
+            <button type="button" class="seg-btn is-active" data-mode="toggle" role="tab" aria-selected="true" data-i18n="modeToggle">Toggle drag (lock)</button>
+            <button type="button" class="seg-btn" data-mode="hold" role="tab" aria-selected="false" data-i18n="modeHold">Hold to drag (release)</button>
+            <button type="button" class="seg-btn" data-mode="pinch" role="tab" aria-selected="false" data-i18n="modePinch">Pinch to zoom</button>
+          </div>
+        </div>
+
+        <div class="mode-showcase">
+          <div class="mode-visual" id="mode-visual">
+            <!-- Toggle Drag View -->
+            <div class="mode-graphic is-active" data-mode-panel="toggle">
+              <svg viewBox="0 0 420 260" class="gesture-svg" role="img" aria-label="Toggle drag lock diagram">
+                <rect x="24" y="24" width="372" height="212" rx="18" fill="#f3f0ff" stroke="#d8b4fe" stroke-width="1"/>
+                <rect x="130" y="76" width="160" height="44" rx="10" fill="#ffffff" stroke="#a855f7" stroke-width="1.5"/>
+                <rect x="146" y="92" width="84" height="12" rx="6" fill="#e9d5ff"/>
+                <circle cx="264" cy="98" r="11" fill="#9333ea"/>
+                <rect x="259" y="97" width="10" height="7" rx="1.5" fill="#ffffff"/>
+                <path d="M261 97v-2.5a3 3 0 0 1 6 0V97" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+                <path d="M124 176 L296 176" stroke="#9333ea" stroke-width="2" stroke-dasharray="5 5"/>
+                <circle cx="124" cy="176" r="7" fill="#9333ea"/>
+                <circle cx="152" cy="176" r="7" fill="#9333ea" opacity="0.5"/>
+                <circle cx="296" cy="176" r="7" fill="#ffffff" stroke="#9333ea" stroke-width="2.5"/>
+                <text x="138" y="206" fill="#581c87" font-size="13" font-weight="600" text-anchor="middle">2-finger tap</text>
+                <text x="296" y="206" fill="#581c87" font-size="13" font-weight="600" text-anchor="middle">1 tap drops</text>
+              </svg>
+            </div>
+            <!-- Hold to Drag View -->
+            <div class="mode-graphic" data-mode-panel="hold">
+              <svg viewBox="0 0 420 260" class="gesture-svg" role="img" aria-label="Hold to drag diagram">
+                <rect x="24" y="24" width="372" height="212" rx="18" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+                <rect x="112" y="76" width="196" height="44" rx="10" fill="#ffffff" stroke="#0066ff" stroke-width="1.5"/>
+                <rect x="128" y="92" width="116" height="12" rx="6" fill="#bfdbfe"/>
+                <circle cx="278" cy="98" r="11" fill="#0066ff"/>
+                <rect x="273" y="97" width="10" height="7" rx="1.5" fill="#ffffff"/>
+                <path d="M275 97v-2.5a3 3 0 0 1 5.5-1.5" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+                <path d="M108 176 L312 176" stroke="#0066ff" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="108" cy="176" r="7" fill="#0066ff"/>
+                <circle cx="312" cy="176" r="7" fill="#ffffff" stroke="#0066ff" stroke-width="2.5"/>
+                <text x="126" y="206" fill="#1e3a8a" font-size="13" font-weight="600" text-anchor="middle">Hold (&le;100 ms)</text>
+                <text x="292" y="206" fill="#1e3a8a" font-size="13" font-weight="600" text-anchor="middle">Lift (70 ms grace)</text>
+              </svg>
+            </div>
+            <!-- Pinch Zoom View -->
+            <div class="mode-graphic" data-mode-panel="pinch">
+              <svg viewBox="0 0 420 260" class="gesture-svg" role="img" aria-label="Smooth pinch to zoom diagram">
+                <rect x="24" y="24" width="372" height="212" rx="18" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
+                <rect x="130" y="64" width="160" height="114" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+                <rect x="148" y="84" width="124" height="74" rx="8" fill="#d1fae5"/>
+                <line x1="210" y1="121" x2="154" y2="88" stroke="#059669" stroke-width="2.5" stroke-linecap="round"/>
+                <line x1="210" y1="121" x2="266" y2="154" stroke="#059669" stroke-width="2.5" stroke-linecap="round"/>
+                <circle cx="154" cy="88" r="8" fill="#059669"/>
+                <circle cx="266" cy="154" r="8" fill="#059669"/>
+                <circle cx="210" cy="121" r="4" fill="#064e3b"/>
+                <text x="210" y="208" fill="#064e3b" font-size="13" font-weight="600" text-anchor="middle">0.4x to 2.5x sensitivity, 200 ms scroll guard</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="mode-copy">
+            <h3 id="mode-heading" data-i18n="modeToggleHeading">Lock dragging with a two-finger tap</h3>
+            <p id="mode-body" data-i18n="modeToggleBody">Tap with two fingers to lock a drag without straining your hand across monitors. A single clean tap or another two-finger tap releases immediately. A purple locked floating cursor indicator keeps state unmistakable without blocking clicks.</p>
+            <p class="mode-detail tabular" id="mode-spec" data-i18n="modeToggleSpec">Also includes left double-tap and hold drag (320 ms window, 4 px threshold, clickCount = 1).</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="trigger-table">
+            <thead>
+              <tr>
+                <th data-i18n="thTrigger">Trigger</th>
+                <th data-i18n="thDefault">Default action</th>
+                <th data-i18n="thOptions">Available options</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="t1Name">Left zone tap</td>
+                <td data-i18n="t1Def">Left click</td>
+                <td data-i18n="t1Opt">Disabled, left, right, middle, or double click, toggle drag, shortcut</td>
+              </tr>
+              <tr>
+                <td data-i18n="t2Name">Right zone tap</td>
+                <td data-i18n="t2Def">Right click</td>
+                <td data-i18n="t2Opt">Disabled, left, right, middle, or double click, toggle drag, shortcut</td>
+              </tr>
+              <tr>
+                <td data-i18n="t3Name">Middle zone tap</td>
+                <td data-i18n="t3Def">Disabled</td>
+                <td data-i18n="t3Opt">Enable middle zone first, then assign any action above</td>
+              </tr>
+              <tr>
+                <td data-i18n="t4Name">Left double-tap and hold</td>
+                <td data-i18n="t4Def">Drag hold</td>
+                <td data-i18n="t4Opt">Disabled or drag hold</td>
+              </tr>
+              <tr>
+                <td data-i18n="t5Name">Two-finger gesture</td>
+                <td data-i18n="t5Def">Toggle drag (lock)</td>
+                <td data-i18n="t5Opt">Toggle drag, hold to drag, clicks, shortcut, disabled</td>
+              </tr>
+              <tr>
+                <td data-i18n="t6Name">Three-finger tap</td>
+                <td data-i18n="t6Def">Disabled</td>
+                <td data-i18n="t6Opt">Disabled, clicks, toggle drag, shortcut</td>
+              </tr>
+              <tr>
+                <td data-i18n="t7Name">Two-finger pinch</td>
+                <td data-i18n="t7Def">Pinch to zoom</td>
+                <td data-i18n="t7Opt">Disabled or pinch to zoom (0.4x to 2.5x sensitivity)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture, Privacy & Compatibility -->
+    <section class="band-subtle" id="architecture">
+      <div class="container">
+        <div class="section-intro">
+          <h2 data-i18n="archTitle">Native Swift speed with zero telemetry</h2>
+          <p data-i18n="archLead">Built from scratch without Electron, background network calls, or third-party SDKs, signed and notarized by Apple for macOS 13 and later.</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-item">
+            <h3 data-i18n="f1Title">Minimal native engine</h3>
+            <p data-i18n="f1Body">Pure Swift and SwiftUI paired with a small C bridge that dynamically loads MultitouchSupport.framework with zero external dependencies.</p>
+          </div>
+          <div class="feature-item">
+            <h3 data-i18n="f2Title">Isolated drag thread</h3>
+            <p data-i18n="f2Body">A dedicated high-priority CGEventTap thread rewrites drags cleanly, suppresses accidental scroll, and tags synthetic events to prevent conflicts.</p>
+          </div>
+          <div class="feature-item">
+            <h3 data-i18n="f3Title">Signed and notarized</h3>
+            <p data-i18n="f3Body">Distributed as a universal arm64 and x86_64 binary with Hardened Runtime and Apple notarization so installation passes Gatekeeper cleanly.</p>
+          </div>
+          <div class="feature-item">
+            <h3 data-i18n="f4Title">Private by design</h3>
+            <p data-i18n="f4Body">Zero analytics, zero crash reporting, no keyboard listeners, and a bundled PrivacyInfo.xcprivacy manifest with optional manual update checks.</p>
+          </div>
+          <div class="feature-item">
+            <h3 data-i18n="f5Title">Wide hardware support</h3>
+            <p data-i18n="f5Body">Works with Magic Mouse 1, Magic Mouse 2 (Lightning), and USB-C (A3204 on macOS 15.1+). Built-in and external trackpads are ignored automatically.</p>
+          </div>
+          <div class="feature-item">
+            <h3 data-i18n="f6Title">Profiles, charts, and two languages</h3>
+            <p data-i18n="f6Body">Ships with 4 presets, JSON import and export, SwiftUI Charts diagnostics, a 6-state menu bar icon, and automatic English or Simplified Chinese UI.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Permission Guide -->
+    <section class="band-dark" id="install">
+      <div class="container">
+        <div class="install-layout">
+          <div class="install-main">
+            <h2 data-i18n="installTitle">Install in under a minute</h2>
+            <p data-i18n="installLead">Download the notarized Universal DMG directly from GitHub Releases or install via Homebrew Cask, then grant input control once in System Settings.</p>
+            <a class="btn-primary" href="https://github.com/yuhan0501/MagicTap/releases/download/v1.0.0/MagicTap-1.0.0-universal.dmg" data-i18n="installCta">Download v1.0.0 Universal DMG</a>
+
+            <div class="cmd-box">
+              <code id="brew-cmd">brew install --cask yuhan0501/tap/magictap</code>
+              <button type="button" class="copy-btn" id="copy-brew" data-i18n="copyBtn">Copy</button>
+            </div>
+            <p class="install-alt"><span data-i18n="installAltPrefix">All builds and SHA-256 checksums are on</span> <a href="https://github.com/yuhan0501/MagicTap/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.</p>
+          </div>
+
+          <div class="permission-panel">
+            <div class="control-label" data-i18n="permLabel">Permission path by macOS version</div>
+            <div class="segmented segmented-dark" role="tablist" aria-label="macOS permission guide">
+              <button type="button" class="seg-btn is-active" data-os="classic" role="tab" aria-selected="true">macOS 13 to 26</button>
+              <button type="button" class="seg-btn" data-os="os27" role="tab" aria-selected="false">macOS 27.0 to 27.2</button>
+              <button type="button" class="seg-btn" data-os="os273" role="tab" aria-selected="false">macOS 27.3+</button>
+            </div>
+            <p class="perm-steps" id="perm-steps" data-i18n="permClassic">Open System Settings, Privacy and Security, Accessibility, and toggle MagicTap on. Because releases are signed with Developer ID, future updates preserve your permission.</p>
+            <p class="perm-note" data-i18n="permNote">MagicTap only reads Magic Mouse capacitive frames and mouse, scroll, and gesture events. It never registers keyboard listeners or reads photos, browser history, passwords, files, or screen contents.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <img src="assets/logo.png" width="22" height="22" alt="" class="footer-icon">
+        <span data-i18n="footerCopy">MagicTap is free and open source under the MIT License.</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/yuhan0501/MagicTap" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/yuhan0501/MagicTap/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Releases</a>
+        <a href="https://github.com/yuhan0501/MagicTap/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="footerPrivacy">Privacy</a>
+        <a href="https://github.com/yuhan0501/MagicTap/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footerSecurity">Security</a>
+        <a href="https://github.com/yuhan0501/MagicTap/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="footerChangelog">Changelog</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
