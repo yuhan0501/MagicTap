@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private var dashboardWindow: ClosableWindow?
     private var aboutWindow: ClosableWindow?
+    private var permissionWindow: ClosableWindow?
+    private let permissionModel = MacOSPermissionModel.current
 
     private var miHeader: NSMenuItem!
     private var miAccess: NSMenuItem!
@@ -82,17 +84,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncTrustState()
+            }
+        }
+
         if UserDefaults.standard.bool(forKey: "showDashboard") {
             openDashboard()
         }
 
         if !AXIsProcessTrusted() {
-            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            AXIsProcessTrustedWithOptions(opts)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                if !AXIsProcessTrusted() {
-                    self?.promptAccessibility()
-                }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, !AXIsProcessTrusted() else { return }
+                self.promptAccessibility()
             }
         }
     }
@@ -137,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         miHeader = menu.addItem(withTitle: "MagicTap", action: nil, keyEquivalent: "")
         miHeader.isEnabled = false
 
-        miAccess = menu.addItem(withTitle: L("menu.grant", "⚠️ Grant Accessibility permission"), action: #selector(promptAccessibility), keyEquivalent: "")
+        miAccess = menu.addItem(withTitle: permissionModel.localizedMenuGrantTitle, action: #selector(promptAccessibility), keyEquivalent: "")
         miEnabled = menu.addItem(withTitle: L("menu.enabled.on", "Tap to Click: On"), action: #selector(toggleEnabled), keyEquivalent: "")
         menu.addItem(.separator())
 
@@ -180,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.appearsDisabled = trusted && !enabled
         statusItem.button?.toolTip = trusted
             ? (enabled ? L("tooltip.on", "MagicTap: on") : L("tooltip.off", "MagicTap: off"))
-            : L("tooltip.noperm", "MagicTap: needs Accessibility permission")
+            : permissionModel.localizedTooltipNeedsPermission
     }
 
     private func rebuildMenuItems() {
@@ -200,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         miHeader.title = "MagicTap \(version) · \(statusText)"
 
         miAccess.isHidden = trusted
+        miAccess.title = permissionModel.localizedMenuGrantTitle
         miEnabled.state = enabled ? .on : .off
         miEnabled.title = enabled ? L("menu.enabled.on", "Tap to Click: On") : L("menu.enabled.off", "Tap to Click: Off")
         miLogin.state = appState.launchAtLoginEnabled ? .on : .off
@@ -213,29 +223,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appState.toggleLaunchAtLogin()
     }
 
-    @objc private func promptAccessibility() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = L("ax.title", "MagicTap needs Accessibility permission")
-        alert.informativeText = L("ax.info", "macOS requires Accessibility permission to send clicks and smooth drags.\n\n1. Open System Settings → Privacy & Security → Accessibility.\n2. Enable MagicTap (or add it with “+” from Applications).\n\nAlready enabled, but still seeing this prompt? Click “Reset & ask again” to clear a stale entry after a rebuild.")
-        alert.alertStyle = .informational
-        alert.icon = NSApp.applicationIconImage
-        alert.addButton(withTitle: L("ax.open", "Open System Settings"))
-        alert.addButton(withTitle: L("ax.reset", "Reset & ask again"))
-        alert.addButton(withTitle: L("ax.later", "Later"))
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            AXIsProcessTrustedWithOptions(opts)
-            openAccessibilityPane()
-        } else if response == .alertSecondButtonReturn {
-            resetAccessibilityPermission()
+    private func syncTrustState() {
+        let trusted = AXIsProcessTrusted()
+        if trusted {
+            _ = controller.interceptor.ensureInstalled()
         }
+        if trusted != appState.isTrusted {
+            appState.refreshTrustAndLogin()
+        }
+        updateStatusIconOnly()
+        rebuildMenuItems()
     }
 
-    private func openAccessibilityPane() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+    @objc private func promptAccessibility() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let existing = permissionWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let guideView = PermissionGuideView(
+            state: appState,
+            onOpenSettings: { [weak self] in
+                self?.requestTrustAndOpenSettings()
+            },
+            onResetPermission: { [weak self] in
+                self?.resetAccessibilityPermission()
+            },
+            onTrustConfirmed: { [weak self] in
+                self?.syncTrustState()
+            },
+            onClose: { [weak self] in
+                self?.permissionWindow?.close()
+            }
+        )
+
+        let host = NSHostingController(rootView: guideView)
+        let height: CGFloat = permissionModel.showsProtectionOverrideChecklist ? 600 : 520
+        let win = ClosableWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: height),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "MagicTap"
+        win.contentViewController = host
+        win.isReleasedWhenClosed = false
+        win.center()
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.permissionWindow = nil
+            }
+        }
+
+        permissionWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    private func requestTrustAndOpenSettings() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        openPermissionSettingsPane()
+    }
+
+    private func openPermissionSettingsPane() {
+        for candidate in permissionModel.systemSettingsURLCandidates {
+            if let url = URL(string: candidate), NSWorkspace.shared.open(url) {
+                return
+            }
         }
     }
 
@@ -247,9 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? task.run()
             task.waitUntilExit()
         }
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(opts)
-        openAccessibilityPane()
+        requestTrustAndOpenSettings()
     }
 
     @objc func openDashboard() {
@@ -259,7 +317,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let host = NSHostingController(rootView: DashboardView(state: appState))
+        let host = NSHostingController(rootView: DashboardView(state: appState, onOpenPermissionGuide: { [weak self] in
+            self?.promptAccessibility()
+        }))
         let win = ClosableWindow(
             contentRect: NSRect(x: 0, y: 0, width: 940, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],

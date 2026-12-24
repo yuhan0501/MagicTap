@@ -52,6 +52,7 @@ Apple ships tap-to-click and smooth pinch gestures on Magic Trackpads, not on Ma
   - Custom `18×18 pt` CoreGraphics template menu bar icon adapting cleanly to Light and Dark Mode across 6 states: *Active*, *Disconnected*, *Disabled*, *Hold-Drag*, *Drag Lock*, and *Needs Permission*.
   - Native SwiftUI `Charts`: outcome breakdown bar chart and touch signature scatter plot (`duration` vs. `size`) with live threshold guide lines.
   - Guided 3-step calibration wizard (5 left taps → 5 right taps → 4 rear/palm brushes) that mutes clicks temporarily and recommends personalized thresholds.
+  - Bilingual UI (**English** & **Simplified Chinese**), automatically matching your macOS system language, plus an OS-version-aware permission onboarding guide.
   - Single-instance launch guard and optional manual **Check for Updates…** against GitHub Releases.
 
 ## Gestures at a Glance
@@ -81,9 +82,15 @@ Apple ships tap-to-click and smooth pinch gestures on Magic Trackpads, not on Ma
 
 1. Download `MagicTap-1.0.0-universal.dmg` from [GitHub Releases](https://github.com/yuhan0501/MagicTap/releases).
 2. Open the DMG and drag **MagicTap** into **Applications**.
-3. Launch MagicTap and enable it in **System Settings → Privacy & Security → Accessibility**.
+3. Launch MagicTap and follow the built-in permission onboarding guide:
+   - **macOS 27.3+**: **System Settings → Privacy & Security → System & App Protection Override** → click **+** (or pick MagicTap under **Recent Requests**) and allow **Override System Protections** (global) so taps and drags work across the Desktop and all apps.
+   - **macOS 27.0–27.2**: **System Settings → Privacy & Security → Device Control and Data Access** → enable **MagicTap**.
+   - **macOS 13–26**: **System Settings → Privacy & Security → Accessibility** → enable **MagicTap**.
 
-Release builds are signed with an **Apple Developer ID Application** certificate, Hardened Runtime enabled, and notarized by Apple (no Gatekeeper warnings). Updating to a newer signed release preserves your Accessibility permission.
+> **Why does macOS 27.3+ mention hidden photos, browsing history, or monitoring everything?**  
+> That checklist is Apple's fixed worst-case warning shown for *any* app that sends global mouse events (`CGEvent`). MagicTap cannot customize or trim those items. It only reads external Magic Mouse capacitive frames and mouse/scroll/gesture events — it **never** registers keyboard listeners and **never** accesses Photos, browser history, passwords, files, or screen contents (see [`SECURITY.md`](SECURITY.md)). If you prefer to hide the blue Live Activity badge in the menu bar while MagicTap runs, click the **(i)** button next to MagicTap in **System & App Protection Override**.
+
+Release builds are signed with an **Apple Developer ID Application** certificate, Hardened Runtime enabled, and notarized by Apple (no Gatekeeper warnings). Updating to a newer signed release preserves your permission.
 
 ### Homebrew Cask
 
@@ -131,11 +138,11 @@ MagicTap/
 ## Privacy, Security & Troubleshooting
 
 - **Zero telemetry**: no analytics, no crash reporting, no third-party SDKs, and no background network requests (see [`PRIVACY.md`](PRIVACY.md) and `resources/PrivacyInfo.xcprivacy`).
-- **Accessibility transparency**: why MagicTap requires Accessibility and loads `MultitouchSupport.framework` is documented in [`SECURITY.md`](SECURITY.md).
+- **Permission transparency**: why MagicTap requires Accessibility / System & App Protection Override and loads `MultitouchSupport.framework` is documented in [`SECURITY.md`](SECURITY.md).
 - **Local logs** (bounded, no keystrokes or screen content):
   - Runtime log (~256 KB max): `~/Library/Logs/magictap.log`
   - Event ring log (150 lines / 32 KB max): `~/Library/Logs/magictap-events.log`
-- **Permission prompt after local rebuild**: Ad-hoc rebuilds change the binary hash and cause macOS to invalidate Accessibility trust. Click **Reset & ask again** in the MagicTap prompt to clear the stale entry and re-authorize quickly.
+- **Permission prompt after local rebuild**: Ad-hoc rebuilds change the binary hash and cause macOS to invalidate trust. Click **Reset & Ask Again** in the MagicTap permission guide to clear the stale entry and re-authorize quickly.
 
 ## Regenerate Brand Assets
 

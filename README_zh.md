@@ -52,6 +52,7 @@ macOS 原生只为触控板提供了“轻点来点按”与平滑双指缩放�
   - 原创 `18×18 pt` CoreGraphics 矢量模板菜单栏图标，自动适配深/浅色模式，完整覆盖 6 种状态：*已连接开启*、*未连接鼠标*、*已停用*、*按住拖动*、*拖动锁定*、*缺少权限*。
   - 内置 SwiftUI `Charts`「结果与拦截原因分布柱状图」与「触控时长 vs 面积散点图」（带当前阈值虚线参考）。
   - 引导式校准向导（5 次左键轻触 → 5 次右键轻触 → 4 次手背触碰），校准期间自动静音点击输出，自动计算推荐阈值。
+  - 原生支持**简体中文 / English** 双语界面（随 macOS 系统语言自动切换），内置按系统版本自适应的权限引导窗口。
   - 支持单实例保护，以及通过菜单栏和「关于」窗口手动检查 GitHub Releases 更新。
 
 ## 手势一览
@@ -81,9 +82,15 @@ macOS 原生只为触控板提供了“轻点来点按”与平滑双指缩放�
 
 1. 前往 [GitHub Releases](https://github.com/yuhan0501/MagicTap/releases) 下载 `MagicTap-1.0.0-universal.dmg`。
 2. 打开 DMG，将 **MagicTap** 拖入 **应用程序（Applications）** 文件夹。
-3. 启动后在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许 **MagicTap**。
+3. 启动 MagicTap 后按内置权限引导完成授权：
+   - **macOS 27.3+**：**系统设置 → 隐私与安全性 → 系统与 App 保护覆盖** → 点击 **+**（或在“最近请求”中选择 MagicTap），选择全局覆盖（“允许系统与 App 保护覆盖”），以确保桌面与所有 App 中都能正常轻点与拖动。
+   - **macOS 27.0–27.2**：**系统设置 → 隐私与安全性 → 设备控制和数据访问** → 开启 **MagicTap**。
+   - **macOS 13–26**：**系统设置 → 隐私与安全性 → 辅助功能** → 开启 **MagicTap**。
 
-正式发布版使用 **Apple Developer ID Application** 证书签名，启用 Hardened Runtime 并经 Apple 公证（Notarized），无 Gatekeeper 拦截，后续升级也不会重置辅助功能权限。
+> **为什么 macOS 27.3+ 会提示“隐藏照片、浏览历史、监控所有内容”？**  
+> 这是 Apple 对所有需要发送全局鼠标事件（`CGEvent`）的效率工具统一展示的最坏情况风险清单，开发者无法自定义或删减弹窗内容。MagicTap 仅读取外置 Magic Mouse 电容触控帧并监听鼠标/滚轮/手势事件——**绝不**注册键盘监听，也**绝不**访问照片、浏览历史、密码、文件或屏幕内容（详见 [`SECURITY.md`](SECURITY.md)）。如需隐藏运行时菜单栏的蓝色“实时活动”指示器，可在**系统与 App 保护覆盖**中点击 MagicTap 右侧的 **(i)** 按钮关闭。
+
+正式发布版使用 **Apple Developer ID Application** 证书签名，启用 Hardened Runtime 并经 Apple 公证（Notarized），无 Gatekeeper 拦截，后续升级也不会重置授权。
 
 ### Homebrew Cask
 
@@ -131,11 +138,11 @@ MagicTap/
 ## 隐私、安全与排障
 
 - **零遥测**：零统计分析、零崩溃上报、零第三方 SDK、零后台联网请求（详见 [`PRIVACY.md`](PRIVACY.md) 与 `resources/PrivacyInfo.xcprivacy`）。
-- **权限透明说明**：辅助功能权限与 `MultitouchSupport.framework` 使用原因详见 [`SECURITY.md`](SECURITY.md)。
+- **权限透明说明**：辅助功能 / “系统与 App 保护覆盖”权限与 `MultitouchSupport.framework` 使用原因详见 [`SECURITY.md`](SECURITY.md)。
 - **本地有界日志**（不记录按键内容或屏幕信息）：
   - 运行日志（约 256 KB 上限）：`~/Library/Logs/magictap.log`
   - 事件环形日志（150 行 / 32 KB 上限）：`~/Library/Logs/magictap-events.log`
-- **本地重新编译后提示权限失效**：ad-hoc 签名会改变二进制哈希，导致 macOS 重置辅助功能授权；在提示框中点击**「重置并重新询问」**即可快速重新授权。
+- **本地重新编译后提示权限失效**：ad-hoc 签名会改变二进制哈希，导致 macOS 重置授权；在权限引导窗口中点击**「重置并重新授权」**即可清除旧记录并快速重新授权。
 
 ## 重新生成品牌图标
 

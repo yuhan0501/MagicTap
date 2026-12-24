@@ -121,16 +121,18 @@ final class InputInterceptor {
     }
 
     private func runEventTapLoop() {
-        let mask: CGEventMask =
-            (1 << CGEventType.mouseMoved.rawValue) |
-            (1 << CGEventType.leftMouseDragged.rawValue) |
-            (1 << CGEventType.rightMouseDragged.rawValue) |
-            (1 << CGEventType.scrollWheel.rawValue) |
-            (1 << CGEventType.leftMouseDown.rawValue) |
-            (1 << CGEventType.leftMouseUp.rawValue) |
-            (1 << CGEventType.rightMouseDown.rawValue) |
-            (1 << CGEventType.rightMouseUp.rawValue) |
-            (CGEventMask(1) << 29)
+        let eventTypes: [UInt32] = [
+            CGEventType.mouseMoved.rawValue,
+            CGEventType.leftMouseDragged.rawValue,
+            CGEventType.rightMouseDragged.rawValue,
+            CGEventType.scrollWheel.rawValue,
+            CGEventType.leftMouseDown.rawValue,
+            CGEventType.leftMouseUp.rawValue,
+            CGEventType.rightMouseDown.rawValue,
+            CGEventType.rightMouseUp.rawValue,
+            29,
+        ]
+        let mask: CGEventMask = eventTypes.reduce(0) { $0 | (CGEventMask(1) << $1) }
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
