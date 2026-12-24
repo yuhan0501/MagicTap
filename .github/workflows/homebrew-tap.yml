@@ -1,0 +1,151 @@
+name: Sync Homebrew Tap
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to sync (e.g. v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-tap
+  cancel-in-progress: false
+
+jobs:
+  update-cask:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
+    steps:
+      - name: Check HOMEBREW_TAP_TOKEN secret
+        id: check-token
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::HOMEBREW_TAP_TOKEN is not configured; skipping automatic Homebrew tap sync."
+          fi
+
+      - name: Resolve release tag & verify DMG checksum
+        id: meta
+        if: steps.check-token.outputs.has_token == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$RELEASE_TAG"
+          fi
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: Expected stable tag matching vX.Y.Z, got '${TAG}'." >&2
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          DMG_NAME="MagicTap-${VERSION}-universal.dmg"
+          BASE_URL="https://github.com/yuhan0501/MagicTap/releases/download/${TAG}"
+
+          echo "Verifying ${BASE_URL}/${DMG_NAME} is reachable…"
+          curl -fsIL --retry 3 --retry-delay 2 "${BASE_URL}/${DMG_NAME}" >/dev/null
+
+          SHA256="$(curl -fsSL --retry 3 --retry-delay 2 "${BASE_URL}/SHA256SUMS.txt" | awk -v f="$DMG_NAME" '$2 == f || $2 == "*"f { print $1; exit }')"
+          if ! [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Error: Could not parse valid SHA256 digest for '${DMG_NAME}' from SHA256SUMS.txt." >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "sha256=${SHA256}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Verified ${DMG_NAME}: sha256=${SHA256}"
+
+      - name: Checkout homebrew-tap
+        if: steps.check-token.outputs.has_token == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yuhan0501/homebrew-tap
+          ref: main
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Casks/magictap.rb
+        if: steps.check-token.outputs.has_token == 'true'
+        env:
+          NEW_VERSION: ${{ steps.meta.outputs.version }}
+          NEW_SHA256: ${{ steps.meta.outputs.sha256 }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          cask_path = Path("homebrew-tap/Casks/magictap.rb")
+          text = cask_path.read_text(encoding="utf-8")
+          version = os.environ["NEW_VERSION"]
+          sha256 = os.environ["NEW_SHA256"]
+
+          # Strip stale template placeholder comments if still present.
+          text = re.sub(
+              r'^\s*# Replace sha256 with the .*\n\s*# after publishing the matching GitHub Release\.\n',
+              '',
+              text,
+              flags=re.MULTILINE,
+          )
+
+          text, ver_count = re.subn(
+              r'^(\s*version\s+)"[^"]+"',
+              rf'\1"{version}"',
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          text, sha_count = re.subn(
+              r'^(\s*sha256\s+)"[0-9a-fA-F]+"',
+              rf'\1"{sha256}"',
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+
+          if ver_count != 1 or sha_count != 1:
+              print(f"Error: Expected 1 version and 1 sha256 field (got ver={ver_count}, sha={sha_count})", file=sys.stderr)
+              sys.exit(1)
+
+          cask_path.write_text(text, encoding="utf-8")
+          print(f"Updated {cask_path} -> version={version}, sha256={sha256}")
+          PY
+
+      - name: Verify Cask Ruby syntax
+        if: steps.check-token.outputs.has_token == 'true'
+        run: ruby -c homebrew-tap/Casks/magictap.rb
+
+      - name: Commit & push updated Cask
+        if: steps.check-token.outputs.has_token == 'true'
+        working-directory: homebrew-tap
+        env:
+          NEW_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Casks/magictap.rb; then
+            echo "Casks/magictap.rb is already up to date (${NEW_VERSION})."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/magictap.rb
+          git commit -m "magictap ${NEW_VERSION}"
+          git push origin main

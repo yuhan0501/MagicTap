@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 SKIP_NOTARIZE=0
 NOTARY_PROFILE="MagicTap-Notary"
+NOTARY_KEYCHAIN="${NOTARY_KEYCHAIN:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -17,13 +18,26 @@ while [ $# -gt 0 ]; do
       NOTARY_PROFILE="$2"
       shift 2
       ;;
+    --keychain)
+      if [ $# -lt 2 ]; then
+        echo "Error: --keychain requires a keychain file path" >&2
+        exit 1
+      fi
+      NOTARY_KEYCHAIN="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: $0 [--skip-notarize] [--profile <keychain-profile>]"
+      echo "Usage: $0 [--skip-notarize] [--profile <keychain-profile>] [--keychain <path>]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
 done
+
+NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
+if [ -n "$NOTARY_KEYCHAIN" ]; then
+  NOTARY_ARGS+=(--keychain "$NOTARY_KEYCHAIN")
+fi
 
 VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
 APP="build/MagicTap.app"
@@ -60,7 +74,7 @@ if [ "$SKIP_NOTARIZE" -eq 0 ]; then
   ditto -c -k --keepParent "$APP" "$NOTARIZE_ZIP"
 
   echo "==> Submitting MagicTap.app to Apple Notary Service (profile: ${NOTARY_PROFILE})…"
-  xcrun notarytool submit "$NOTARIZE_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun notarytool submit "$NOTARIZE_ZIP" "${NOTARY_ARGS[@]}" --wait
 
   echo "==> Stapling notarization ticket to MagicTap.app…"
   xcrun stapler staple "$APP"
@@ -89,7 +103,7 @@ fi
 
 if [ "$SKIP_NOTARIZE" -eq 0 ]; then
   echo "==> Submitting DMG to Apple Notary Service…"
-  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait
 
   echo "==> Stapling notarization ticket to DMG…"
   xcrun stapler staple "$DMG"

@@ -5,31 +5,119 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override without leading v (defaults to VERSION file)"
+        required: false
+        type: string
+      dry_run:
+        description: "Build & verify without publishing a GitHub Release"
+        required: false
+        default: true
+        type: boolean
+      publish_immediately:
+        description: "Publish release immediately instead of saving as Draft"
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: macos-15
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check signing & notarization secrets
-        id: check-secrets
+      - name: Resolve version & validate release metadata
+        id: meta
         env:
-          DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ -n "$DEVELOPER_ID_CERTIFICATE_BASE64" ] && [ -n "$APPLE_NOTARY_KEY_BASE64" ]; then
-            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG_NAME="$REF_NAME"
+            VERSION="${TAG_NAME#v}"
+            DRY_RUN="false"
+            if [ "$VERSION" != "$FILE_VERSION" ]; then
+              echo "Error: Git tag '${TAG_NAME}' does not match VERSION file ('${FILE_VERSION}')." >&2
+              exit 1
+            fi
           else
-            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
-            echo "Signing/notarization secrets are not configured; skipping automated release build."
+            RAW_VERSION="${INPUT_VERSION:-$FILE_VERSION}"
+            VERSION="${RAW_VERSION#v}"
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "Error: Invalid version '${VERSION}'. Expected SemVer like 1.0.0 or 1.1.0-beta.1." >&2
+              exit 1
+            fi
+            TAG_NAME="v${VERSION}"
+            DRY_RUN="${INPUT_DRY_RUN:-true}"
           fi
 
-      - name: Import Developer ID Certificate & Configure Notary Credentials
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "tag_name=${TAG_NAME}"
+            echo "dry_run=${DRY_RUN}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved release: tag=${TAG_NAME}, version=${VERSION}, dry_run=${DRY_RUN}, prerelease=${IS_PRERELEASE}"
+
+      - name: Validate localization & property lists
+        run: python3 scripts/check_localization.py
+
+      - name: Validate signing & notarization secrets
+        id: check-secrets
+        env:
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+          DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          [ -n "$DEVELOPER_ID_CERTIFICATE_BASE64" ] || MISSING+=("DEVELOPER_ID_CERTIFICATE_BASE64")
+          [ -n "$DEVELOPER_ID_CERTIFICATE_PASSWORD" ] || MISSING+=("DEVELOPER_ID_CERTIFICATE_PASSWORD")
+          [ -n "$APPLE_NOTARY_KEY_BASE64" ] || MISSING+=("APPLE_NOTARY_KEY_BASE64")
+          [ -n "$APPLE_NOTARY_KEY_ID" ] || MISSING+=("APPLE_NOTARY_KEY_ID")
+          [ -n "$APPLE_NOTARY_ISSUER_ID" ] || MISSING+=("APPLE_NOTARY_ISSUER_ID")
+
+          if [ "${#MISSING[@]}" -eq 0 ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+            echo "All 5 Apple signing and notarization secrets are configured."
+          elif [ "$DRY_RUN" = "false" ]; then
+            echo "Error: Missing required signing/notarization secret(s): ${MISSING[*]}" >&2
+            echo "       Configure them in GitHub Settings → Environments → release." >&2
+            exit 1
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Missing secret(s) (${MISSING[*]}). Dry run will build with --skip-notarize."
+          fi
+
+      - name: Import Developer ID Certificate & configure Notary credentials
         if: steps.check-secrets.outputs.has_secrets == 'true'
         env:
           DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
@@ -39,20 +127,22 @@ jobs:
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
+          umask 077
           KEYCHAIN_PATH="$RUNNER_TEMP/magictap-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(uuidgen)"
           CERT_PATH="$RUNNER_TEMP/developer_id.p12"
           API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
 
-          echo "$DEVELOPER_ID_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          echo "$APPLE_NOTARY_KEY_BASE64" | base64 --decode > "$API_KEY_PATH"
+          printf '%s' "$DEVELOPER_ID_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+          printf '%s' "$APPLE_NOTARY_KEY_BASE64" | base64 --decode > "$API_KEY_PATH"
 
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security import "$CERT_PATH" -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -s "$KEYCHAIN_PATH"
 
           xcrun notarytool store-credentials "MagicTap-Notary" \
             --key "$API_KEY_PATH" \
@@ -64,25 +154,62 @@ jobs:
           echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
       - name: Build, notarize, and package release artifacts
-        if: steps.check-secrets.outputs.has_secrets == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          HAS_SECRETS: ${{ steps.check-secrets.outputs.has_secrets }}
         run: |
           set -euo pipefail
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="$TAG_VERSION" ./scripts/release.sh --profile "MagicTap-Notary"
+          if [ "$HAS_SECRETS" = "true" ]; then
+            VERSION="$RELEASE_VERSION" NOTARY_KEYCHAIN="$NOTARY_KEYCHAIN" \
+              ./scripts/release.sh --profile "MagicTap-Notary" --keychain "$NOTARY_KEYCHAIN"
+          else
+            VERSION="$RELEASE_VERSION" SIGN_ID=- ./scripts/release.sh --skip-notarize
+          fi
 
-      - name: Publish GitHub Release
-        if: steps.check-secrets.outputs.has_secrets == 'true'
-        uses: softprops/action-gh-release@v2
+      - name: Generate SLSA Build Provenance Attestations
+        if: steps.meta.outputs.dry_run == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
+          subject-path: |
+            dist/MagicTap-*.dmg
+            dist/MagicTap-*.zip
+
+      - name: Generate release notes
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/extract_changelog.py "$RELEASE_VERSION" dist/SHA256SUMS.txt > dist/RELEASE_NOTES.md
+          cat dist/RELEASE_NOTES.md
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.dry_run == 'false'
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: MagicTap v${{ steps.meta.outputs.version }}
+          body_path: dist/RELEASE_NOTES.md
+          draft: ${{ inputs.publish_immediately != true }}
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          fail_on_unmatched_files: true
           files: |
             dist/MagicTap-*.dmg
             dist/MagicTap-*.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
+
+      - name: Upload dry-run artifacts
+        if: steps.meta.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MagicTap-${{ steps.meta.outputs.version }}-dry-run
+          path: dist/
+          retention-days: 7
 
       - name: Clean up temporary keychain
         if: always() && steps.check-secrets.outputs.has_secrets == 'true'
         run: |
+          security default-keychain -s login.keychain-db || true
+          security list-keychains -d user -s login.keychain-db || true
           if [ -n "${NOTARY_KEYCHAIN:-}" ] && [ -f "$NOTARY_KEYCHAIN" ]; then
             security delete-keychain "$NOTARY_KEYCHAIN" || true
           fi

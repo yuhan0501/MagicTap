@@ -43,6 +43,10 @@ swift test
 - [ ] No certificates, keys, logs, or build artifacts are committed.
 - [ ] Update `CHANGELOG.md` under `[Unreleased]` for user-visible changes.
 
+## Releasing
+
+Release signing, notarization, SLSA Build Provenance attestations, Draft Release publishing, Homebrew tap sync, and the one-time GitHub security checklist are documented in [`docs/RELEASE_WORKFLOW.md`](docs/RELEASE_WORKFLOW.md).
+
 ## Reporting Bugs
 
 Please open an issue at [GitHub Issues](https://github.com/yuhan0501/MagicTap/issues) and include your macOS version, Magic Mouse generation, MagicTap version, and relevant excerpts from `~/Library/Logs/magictap.log` or `~/Library/Logs/magictap-events.log` (review them first to ensure nothing sensitive is included).
