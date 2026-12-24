@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-24
+
+### Added
+- OS-version-aware bilingual (`en` / `zh-Hans`) permission onboarding guide (`MacOSPermissionModel` + `PermissionGuideView`) tailored for macOS 13–26 (**Accessibility**), macOS 27.0–27.2 (**Device Control and Data Access**), and macOS 27.3+ (**System & App Protection Override**), with a transparency card explaining Apple's generic warning checklist, Live Activity hide tip, and `0.75s` live trust polling.
+- Non-intrusive Dashboard permission banner and clickable sidebar status pill wired to the permission guide.
+- Updated `README.md`, `README_zh.md`, `SECURITY.md`, and `PRIVACY.md` with macOS 27.3+ permission scope documentation and bilingual UI notes.
+- Hardened CI and release automation: `check_localization.py`, `shellcheck`, `extract_changelog.py`, SLSA Build Provenance Attestations, Draft Release creation, prerelease detection, `homebrew-tap.yml` automatic cask sync, Dependabot, SHA-pinned Actions, `macos-26` runner pinning, and `docs/RELEASE_WORKFLOW.md`.
+
+### Fixed
+- Simplified `CGEventMask` construction in `InputInterceptor.swift` to avoid a Swift 6.1 type-checker timeout on CI runners.
+- Forwarded `--keychain` explicitly to `xcrun notarytool submit` in `scripts/release.sh` for reliable temporary keychain notarization in CI.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added
@@ -27,5 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prevented `MTBridge` AB-BA deadlocks and menu bar lockups during device callbacks.
 - Tracked active scroll motion accurately with a bounded ring-buffer event log (`~/Library/Logs/magictap-events.log`).
 
-[Unreleased]: https://github.com/yuhan0501/MagicTap/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/yuhan0501/MagicTap/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/yuhan0501/MagicTap/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/yuhan0501/MagicTap/releases/tag/v1.0.0
