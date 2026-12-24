@@ -17,6 +17,29 @@
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT License">
 </p>
 
+<p align="center">
+  <a href="https://magictap.himenu.vip/#surface">
+    <img src="docs/magictap-hero.gif" width="760" alt="MagicTap — Interactive touch surface, palm rejection, dual drag modes &amp; pinch zoom for Apple Magic Mouse">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://magictap.himenu.vip/#surface"><b>Try Interactive Touch Surface Online →</b></a> · <a href="https://github.com/yuhan0501/MagicTap/releases/latest"><b>Download Universal DMG</b></a> · <code>brew install --cask yuhan0501/tap/magictap</code>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-surface.png" alt="Interactive Touch Surface, Palm Deadzone &amp; Heatmap"><br>
+      <sub><b>Interactive Touch Surface, Palm Deadzone &amp; Heatmap</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-gestures.png" alt="Dual Two-Finger Drag Modes &amp; Smooth Pinch-to-Zoom"><br>
+      <sub><b>Dual Two-Finger Drag Modes &amp; Smooth Pinch-to-Zoom</b></sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Why MagicTap?
@@ -94,7 +117,7 @@ Release builds are signed with an **Apple Developer ID Application** certificate
 
 ### Homebrew Cask
 
-A ready-to-publish cask recipe is included at [`packaging/homebrew/magictap.rb`](packaging/homebrew/magictap.rb). Once the release is published to the tap:
+Install the notarized Universal binary directly via the official tap [`yuhan0501/homebrew-tap`](https://github.com/yuhan0501/homebrew-tap) (recipe mirrored at [`packaging/homebrew/magictap.rb`](packaging/homebrew/magictap.rb)):
 
 ```bash
 brew install --cask yuhan0501/tap/magictap

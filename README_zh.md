@@ -17,6 +17,29 @@
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT License">
 </p>
 
+<p align="center">
+  <a href="https://magictap.himenu.vip/#surface">
+    <img src="docs/magictap-hero.gif" width="760" alt="MagicTap — Apple Magic Mouse 交互式触控面板、手背防误触、双模式拖动与平滑捏合缩放">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://magictap.himenu.vip/#surface"><b>在线体验交互式触控面板 →</b></a> · <a href="https://github.com/yuhan0501/MagicTap/releases/latest"><b>下载公证版 Universal DMG</b></a> · <code>brew install --cask yuhan0501/tap/magictap</code>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/preview-surface.png" alt="交互式触控面板、手背防误触死区与热力图"><br>
+      <sub><b>交互式触控面板、手背防误触死区与热力图</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/preview-gestures.png" alt="双模式双指拖动与原生平滑捏合缩放"><br>
+      <sub><b>双模式双指拖动与原生平滑捏合缩放</b></sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## 为什么做 MagicTap？
@@ -94,7 +117,7 @@ macOS 原生只为触控板提供了“轻点来点按”与平滑双指缩放�
 
 ### Homebrew Cask
 
-仓库已内置规范配方 [`packaging/homebrew/magictap.rb`](packaging/homebrew/magictap.rb)，发布首个 GitHub Release 并推送至 tap 后即可安装：
+已发布至官方 Tap [`yuhan0501/homebrew-tap`](https://github.com/yuhan0501/homebrew-tap)（配方同步于 [`packaging/homebrew/magictap.rb`](packaging/homebrew/magictap.rb)），直接一行命令安装公证通用版：
 
 ```bash
 brew install --cask yuhan0501/tap/magictap
