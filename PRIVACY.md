@@ -10,6 +10,10 @@ MagicTap is designed to keep all data strictly on your Mac.
 - **No analytics or telemetry**: MagicTap collects zero usage statistics, crash reports, or device identifiers.
 - **No accounts or cloud sync**: MagicTap requires no sign-in and sends no touch data off your device.
 
+## System Permission Scope (macOS 27.3+)
+
+On macOS 27.3 and later, Apple requires global mouse-control utilities to be authorized under **System & App Protection Override**. When enabling that permission, macOS displays a standard platform-wide warning checklist mentioning items such as hidden photos, browsing history, and monitoring everything. Those entries describe generic OS-level capabilities — **not** data MagicTap requests or accesses. MagicTap listens solely to external Magic Mouse capacitive touch frames and mouse/scroll/gesture events; it never registers keyboard listeners and never reads Photos, browser history, passwords, files, or screen contents.
+
 ## Local Storage
 
 MagicTap stores only local configuration and bounded diagnostic logs inside your home folder:

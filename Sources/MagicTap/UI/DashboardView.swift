@@ -3,6 +3,8 @@ import SwiftUI
 
 struct DashboardView: View {
     @ObservedObject var state: AppState
+    var onOpenPermissionGuide: () -> Void = {}
+    private let permissionModel = MacOSPermissionModel.current
 
     var body: some View {
         HStack(spacing: 0) {
@@ -12,22 +14,54 @@ struct DashboardView: View {
 
             Divider()
 
-            Group {
-                switch state.selectedTab {
-                case .surface:
-                    InteractiveSurfaceView(state: state)
-                case .rules:
-                    RulesEditorView(state: state)
-                case .analytics:
-                    AnalyticsChartsView(state: state)
-                case .calibration:
-                    CalibrationWizardView(state: state)
+            VStack(spacing: 0) {
+                if !state.isTrusted {
+                    permissionBanner
+                    Divider()
                 }
+
+                Group {
+                    switch state.selectedTab {
+                    case .surface:
+                        InteractiveSurfaceView(state: state)
+                    case .rules:
+                        RulesEditorView(state: state)
+                    case .analytics:
+                        AnalyticsChartsView(state: state)
+                    case .calibration:
+                        CalibrationWizardView(state: state)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 860, minHeight: 580)
+    }
+
+    private var permissionBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.orange)
+
+            Text(permissionModel.localizedBannerMessage)
+                .font(.system(size: 12))
+                .foregroundColor(.primary)
+                .lineLimit(2)
+
+            Spacer(minLength: 8)
+
+            Button(L("perm.banner.cta", "Set Up Permission…")) {
+                onOpenPermissionGuide()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(Color.orange.opacity(0.10))
     }
 
     private var sidebar: some View {
@@ -115,9 +149,28 @@ struct DashboardView: View {
                     .foregroundColor(state.isDragLocked ? .purple : .blue)
                 }
                 if !state.isTrusted {
-                    Label(L("sidebar.noperm", "Needs Accessibility"), systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11, weight: .medium))
+                    Button {
+                        onOpenPermissionGuide()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                            Text(permissionModel.localizedSidebarNeedsPermission)
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .opacity(0.8)
+                        }
                         .foregroundColor(.orange)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.orange.opacity(0.12))
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)
